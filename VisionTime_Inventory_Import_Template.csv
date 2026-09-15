@@ -1,0 +1,2 @@
+sku,barcode,name,category,unit,cost,selling_price,reorder_level,target_stock,branch_code,opening_stock
+SKU-001,480000000001,Sample Item,Supplies,pcs,25,35,5,20,MAIN,10
