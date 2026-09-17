@@ -2,6 +2,7 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import type { PoolClient } from "pg";
 import { auth } from "@/lib/auth";
+import { parseManualLines } from '@/lib/manual-order';
 import {
   InventoryInputError,
   inventoryUuidPattern,
@@ -120,7 +121,7 @@ export async function GET(request: Request) {
         [tenant.companyId],
       ),
       pool.query(
-        `SELECT i.id::text AS id, i.sku, i.barcode, i.name, i.description,
+        `SELECT i.id::text AS id, i.sku, i.barcode, i.name, i.description, i.image_url AS "imageUrl",
                 i.category_id::text AS "categoryId", c.name AS category, i.unit,
                 i.cost::float8 AS cost, i.selling_price::float8 AS "sellingPrice",
                 i.active, COALESCE(s.quantity, 0)::float8 AS quantity,
@@ -404,6 +405,19 @@ export async function POST(request: Request) {
         });
         response = { ok: true, ...result };
         await audit(client, tenant, trace, { action: "inventory.stock_moved", entityType: "inventory_movement", entityId: result.movementId, metadata: { branchId, itemId, movementType, quantity, newQuantity: result.next } });
+      } else if (action === "CREATE_MANUAL_ORDER") {
+        const branchId = requiredUuid(body.branchId, 'Branch');
+        const scope = branchPermission(authorization, 'inventory.order', branchId);
+        await confirmBranch(tenant.companyId, branchId, scope);
+        const lines = parseManualLines(body.lines);
+        const found = await client.query(`SELECT id FROM inventory_items WHERE company_id=$1 AND id=ANY($2::uuid[]) AND active=true AND deleted_at IS NULL FOR SHARE`, [tenant.companyId, lines.map(line => line.itemId)]);
+        if (found.rows.length !== lines.length) throw new InventoryRequestError('One or more items are unavailable. Refresh the catalog.');
+        const total = lines.reduce((sum, line) => sum + line.quantity * line.unitCost, 0);
+        if (total > 99999999999) throw new InventoryRequestError('Order total is too large.');
+        const created = await client.query<{id:string; orderNumber:string}>(`INSERT INTO inventory_purchase_orders (company_id,branch_id,order_number,supplier_name,note,total_cost,created_by_user_id) VALUES ($1,$2,$3,NULLIF($4,''),NULLIF($5,''),$6,$7) RETURNING id::text AS id, order_number AS "orderNumber"`, [tenant.companyId,branchId,orderNumber(tenant.companyTimezone),textValue(body.supplierName,180),textValue(body.note,500),total,tenant.userId]);
+        for (const line of lines) await client.query(`INSERT INTO inventory_purchase_order_items (company_id,purchase_order_id,item_id,suggested_quantity,ordered_quantity,unit_cost) VALUES ($1,$2,$3,0,$4,$5)`, [tenant.companyId,created.rows[0].id,line.itemId,line.quantity,line.unitCost]);
+        await audit(client,tenant,trace,{action:'inventory.manual_order_created',entityType:'inventory_purchase_order',entityId:created.rows[0].id,metadata:{branchId,lineCount:lines.length}});
+        response = {ok:true,orderNumber:created.rows[0].orderNumber};
       } else if (action === "CREATE_LOW_STOCK_ORDER") {
         const branchId = requiredUuid(body.branchId, "Branch");
         const scope = branchPermission(authorization, "inventory.order", branchId);
