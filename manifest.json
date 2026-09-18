@@ -1,0 +1,37 @@
+{
+  "baseline_zip_sha256": "402faf630f227aaedaa295b4a510ade8ce819a8e390c5baf8e2b9c03db6a6e0d",
+  "files": {
+    "src/app/api/dashboard/summary/route.ts": {
+      "original_sha256": "51fbd722d0e4cc135ca6cae473d87b6062f9157d44e7f2f0734883bb2c61f9ce",
+      "overlay_sha256": "333d7b7763b4d1ee6eb5a4447a097a05cd32c6215501601b60dd7b95eb7eb3b1"
+    },
+    "src/app/api/dashboard/agents/route.ts": {
+      "original_sha256": null,
+      "overlay_sha256": "c57e76776994b3ad11295d26689dc75adf6c570a7695fb75a5dda489a95aa123"
+    },
+    "src/app/dashboard/dashboard-client.tsx": {
+      "original_sha256": "0b5aece1caafbd0eaf4aeee4196ca08d7d7c31fcb5a64aec92a2c9a53f15223f",
+      "overlay_sha256": "d40fa283f090affeb7ce77e9f788303c3ba285349694f23b5799c5e3e3dc837d"
+    },
+    "src/app/dashboard/loading.tsx": {
+      "original_sha256": null,
+      "overlay_sha256": "e079cb2efc7e5eeb23a53092bef3ad5d4a1c823c91dd226fe1280ed2836018fc"
+    },
+    "src/app/api/attendance/route.ts": {
+      "original_sha256": "eb2b6b6bda895180581288fb2cae4f772557aff3ffa9f1205710e729ff15bf97",
+      "overlay_sha256": "6a6593355672978c0e708aff902c9acd93b25d463cec956f3928c3a65c94b790"
+    },
+    "src/app/attendance/attendance-client.tsx": {
+      "original_sha256": "7b8a76af3719482efe2d41612f21098135af85f437dd29cdb5190cb53e7331e1",
+      "overlay_sha256": "0c0486e2f3981f0642dfb0445870eb9f5ae70f161bc5f214ed1e78416ff1db3a"
+    },
+    "src/app/cameras/cameras-client.tsx": {
+      "original_sha256": "6affdd59a42dbdee518cdb2ed1957be0f907c5686eca7070ef1c0cf4c7b4fe5d",
+      "overlay_sha256": "8a49d1b42f8d22442438d6e6eb16adbc9ae9d312313eb31e2d38edee50bd29a4"
+    },
+    "VisionTime_Load_Performance.sql": {
+      "original_sha256": null,
+      "overlay_sha256": "3a464c5ff76beb414061891cf278e361fa6f3b798b826b52bffa32230e59dedc"
+    }
+  }
+}
