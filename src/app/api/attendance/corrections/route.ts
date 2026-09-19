@@ -130,6 +130,7 @@ export async function POST(request: Request) {
         FROM attendance_days
         WHERE company_id = $1
           AND id = $2
+          AND voided_at IS NULL
         FOR UPDATE
       `,
       [tenant.companyId, attendanceDayId],
