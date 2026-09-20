@@ -1,0 +1,34 @@
+{
+  "name": "visiontime",
+  "version": "10.10.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "audit": "node scripts/phase10-security-audit.mjs && node scripts/phase10-5-settings-audit.mjs && node scripts/phase10-6-schedules-audit.mjs && node scripts/account-recovery-audit.mjs && node scripts/inventory-module-audit.mjs && node scripts/employee-stock-scanner-audit.mjs && node scripts/branch-broadcast-audit.mjs && node scripts/attendance-void-audit.mjs"
+  },
+  "dependencies": {
+    "better-auth": "1.6.0",
+    "hls.js": "1.6.0",
+    "livekit-client": "^2.22.3",
+    "livekit-server-sdk": "^2.19.0",
+    "lucide-react": "0.468.0",
+    "motion": "12.0.0",
+    "next": "16.3.1",
+    "next-themes": "0.4.0",
+    "pg": "8.16.0",
+    "react": "19.2.0",
+    "react-dom": "19.2.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.1.0",
+    "@types/node": "24.0.0",
+    "@types/pg": "8.15.0",
+    "@types/react": "19.0.0",
+    "@types/react-dom": "19.0.0",
+    "tailwindcss": "4.1.0",
+    "typescript": "5.9.3"
+  }
+}
