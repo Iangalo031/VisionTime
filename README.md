@@ -1,3 +1,13 @@
+# VisionTime
+
+## Schedule-gated recognition attendance
+
+Face-recognition `TIME_IN` events now honor the employee's active assigned work
+schedule. An event before the scheduled start returns `TOO_EARLY`; an event on
+an unassigned work day returns `NON_WORK_DAY`. Overnight shifts are resolved to
+the date on which the shift started. Manual administrator corrections remain
+available and are not blocked by this recognition-only gate.
+
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 ## Getting Started

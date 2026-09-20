@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { authenticateEdgeAgent } from "@/lib/edge-auth";
-import { localWorkDate, recalculateAttendanceDay } from "@/lib/attendance";
+import { recognitionWorkWindow, recalculateAttendanceDay } from "@/lib/attendance";
 import { pool } from "@/lib/postgres";
 import { consumeRateLimit, rateLimitHeaders } from "@/lib/security";
 import type { TenantContext } from "@/lib/tenant";
@@ -133,7 +133,10 @@ export async function POST(request: Request) {
           continue;
         }
 
-        const workDate = await localWorkDate(client, detection.capturedAt, company.timezone);
+        const window = await recognitionWorkWindow(
+          client, agent.companyId, detection.employeeId, detection.capturedAt, company.timezone,
+        );
+        const workDate = window.workDate;
         const dayEvents = await client.query<{ eventType: string; capturedAt: Date }>(
           `SELECT event_type AS "eventType", captured_at AS "capturedAt" FROM attendance_events
            WHERE company_id = $1 AND employee_id = $2 AND decision = 'ACCEPTED'
@@ -160,6 +163,7 @@ export async function POST(request: Request) {
           if (timeOut && captured.getTime() <= timeOut.capturedAt.getTime()) stateOutcome = "ALREADY_TIMED_OUT";
           else if (!timeOut && captured.getTime() - timeIn.capturedAt.getTime() < minimumWorkMinutes * 60_000) stateOutcome = "MINIMUM_WORK_DURATION";
         }
+        if (eventType === "TIME_IN" && window.outcome) stateOutcome = window.outcome;
         if (stateOutcome) {
           await client.query("ROLLBACK");
           results.push({ sourceEventId: detection.sourceEventId, outcome: stateOutcome });

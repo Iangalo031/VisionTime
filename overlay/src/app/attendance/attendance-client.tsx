@@ -28,7 +28,6 @@ import {
   RefreshCw,
   Search,
   Timer,
-  Trash2,
   UserRoundCheck,
   Users,
   X,
@@ -100,6 +99,9 @@ type Correction = {
 type AttendanceResponse = {
   ok: true;
   date: string;
+  page: number;
+  pageSize: number;
+  totalRows: number;
   attendance: AttendanceRow[];
   branches: Branch[];
   employees: EmployeeOption[];
@@ -112,8 +114,8 @@ type AttendanceResponse = {
     noRecord: number;
     overtimeMinutes: number;
   };
-  capabilities: { edit: boolean; approve: boolean; void: boolean };
-  scopes: { view: Scope; edit: Scope; approve: Scope; void: Scope };
+  capabilities: { edit: boolean; approve: boolean };
+  scopes: { view: Scope; edit: Scope; approve: Scope };
 };
 
 const statusLabels: Record<AttendanceStatus, string> = {
@@ -322,49 +324,6 @@ function CorrectionModal({
   );
 }
 
-function DeleteAttendanceModal({
-  row,
-  saving,
-  onClose,
-  onSubmit,
-}: {
-  row: AttendanceRow;
-  saving: boolean;
-  onClose: () => void;
-  onSubmit: (payload: { reason: string; confirmation: string }) => Promise<void>;
-}) {
-  const [reason, setReason] = useState("Reset for a face-recognition test");
-  const [confirmation, setConfirmation] = useState("");
-  const [error, setError] = useState("");
-  const input = "h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10 dark:border-white/10 dark:bg-white/5";
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError("");
-    if (reason.trim().length < 5) return setError("Enter a clear reason for deleting this attendance.");
-    if (confirmation !== "DELETE") return setError("Type DELETE exactly to confirm.");
-    try {
-      await onSubmit({ reason: reason.trim(), confirmation });
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Unable to delete attendance.");
-    }
-  }
-
-  return (
-    <ModalFrame title="Delete attendance" subtitle={`${row.employeeNumber} · ${row.employeeName}`} saving={saving} onClose={onClose}>
-      <form onSubmit={submit} className="space-y-5 p-5 sm:p-7">
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm leading-6 text-rose-800 dark:border-rose-400/20 dark:bg-rose-400/10 dark:text-rose-200">
-          This removes the active attendance events for this date so the next accepted face scan can create a fresh Time In. VisionTime keeps a protected audit snapshot.
-        </div>
-        <label className="block"><span className="mb-1.5 block text-xs font-bold">Reason *</span><textarea required minLength={5} maxLength={1000} value={reason} onChange={(event) => setReason(event.target.value)} className="min-h-24 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10 dark:border-white/10 dark:bg-white/5" /></label>
-        <label className="block"><span className="mb-1.5 block text-xs font-bold">Type <span className="font-mono text-rose-600">DELETE</span> to confirm *</span><input required value={confirmation} onChange={(event) => setConfirmation(event.target.value.toUpperCase())} placeholder="DELETE" className={input} /></label>
-        {error && <div className="flex gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"><CircleAlert className="mt-0.5 size-4 shrink-0" />{error}</div>}
-        <div className="flex justify-end gap-3"><button type="button" disabled={saving} onClick={onClose} className="h-11 rounded-xl border border-slate-200 px-4 text-sm font-bold dark:border-white/10">Cancel</button><button disabled={saving || confirmation !== "DELETE"} className="inline-flex h-11 items-center gap-2 rounded-xl bg-rose-600 px-4 text-sm font-bold text-white disabled:opacity-60">{saving ? <LoaderCircle className="size-4 animate-spin" /> : <Trash2 className="size-4" />}{saving ? "Deleting…" : "Delete attendance"}</button></div>
-      </form>
-    </ModalFrame>
-  );
-}
-
 export default function AttendanceClient({
   organization,
 }: {
@@ -374,6 +333,7 @@ export default function AttendanceClient({
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [branchId, setBranchId] = useState("");
+  const [page, setPage] = useState(1);
   const [data, setData] = useState<AttendanceResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -381,7 +341,6 @@ export default function AttendanceClient({
   const [eventEmployeeId, setEventEmployeeId] = useState<string | null>(null);
   const [eventModalOpen, setEventModalOpen] = useState(false);
   const [correctionRow, setCorrectionRow] = useState<AttendanceRow | null>(null);
-  const [deleteRow, setDeleteRow] = useState<AttendanceRow | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300);
@@ -391,7 +350,7 @@ export default function AttendanceClient({
   const loadAttendance = useCallback(async () => {
     setLoading(true);
     setError("");
-    const params = new URLSearchParams({ date });
+    const params = new URLSearchParams({ date, page: String(page) });
     if (branchId) params.set("branchId", branchId);
     if (debouncedSearch) params.set("search", debouncedSearch);
     try {
@@ -404,11 +363,13 @@ export default function AttendanceClient({
     } finally {
       setLoading(false);
     }
-  }, [branchId, date, debouncedSearch]);
+  }, [branchId, date, debouncedSearch, page]);
 
   useEffect(() => {
     void loadAttendance();
-    const timer = window.setInterval(() => void loadAttendance(), 15_000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void loadAttendance();
+    }, 30_000);
     return () => window.clearInterval(timer);
   }, [loadAttendance]);
 
@@ -434,29 +395,6 @@ export default function AttendanceClient({
       if (!response.ok) throw new Error(result.message ?? "Unable to request correction.");
       setCorrectionRow(null);
       await loadAttendance();
-    } finally { setSaving(false); }
-  }
-
-  async function deleteAttendance(
-    row: AttendanceRow,
-    payload: { reason: string; confirmation: string },
-  ) {
-    if (!row.attendanceDayId) throw new Error("This employee has no attendance record to delete.");
-    setSaving(true);
-    setError("");
-    try {
-      const response = await fetch(`/api/attendance/${row.attendanceDayId}/void`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const result = (await response.json()) as { message?: string };
-      if (!response.ok) throw new Error(result.message ?? "Unable to delete attendance.");
-      setDeleteRow(null);
-      await loadAttendance();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Unable to delete attendance.");
-      throw caught;
     } finally { setSaving(false); }
   }
 
@@ -497,43 +435,22 @@ export default function AttendanceClient({
 
         <section className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{cards.map(([label, value, Icon, style]) => <div key={label} className="rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-white/10 dark:bg-slate-900/70"><div className="flex items-center gap-3"><div className={`grid size-10 place-items-center rounded-xl ${style}`}><Icon className="size-4.5" /></div><div><p className="text-xs text-slate-500">{label}</p><p className="text-2xl font-semibold">{value}</p></div></div></div>)}</section>
 
-        <section className="mt-5 rounded-3xl border border-slate-200/80 bg-white p-4 dark:border-white/10 dark:bg-slate-900/70"><div className="grid gap-3 md:grid-cols-[180px_1fr_220px_auto]"><label className="relative"><CalendarDays className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm dark:border-white/10 dark:bg-white/5" /></label><label className="relative"><Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search employee…" className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm dark:border-white/10 dark:bg-white/5" /></label><label className="relative"><Building2 className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><select value={branchId} onChange={(event) => setBranchId(event.target.value)} className="h-11 w-full appearance-none rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm dark:border-white/10 dark:bg-white/5"><option value="">All branches</option>{visibleBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select><ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" /></label><button onClick={() => void loadAttendance()} disabled={loading} className="grid h-11 place-items-center rounded-xl border border-slate-200 dark:border-white/10"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button></div></section>
+        <section className="mt-5 rounded-3xl border border-slate-200/80 bg-white p-4 dark:border-white/10 dark:bg-slate-900/70"><div className="grid gap-3 md:grid-cols-[180px_1fr_220px_auto]"><label className="relative"><CalendarDays className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><input type="date" value={date} onChange={(event) => { setPage(1); setDate(event.target.value); }} className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm dark:border-white/10 dark:bg-white/5" /></label><label className="relative"><Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} placeholder="Search employee…" className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm dark:border-white/10 dark:bg-white/5" /></label><label className="relative"><Building2 className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><select value={branchId} onChange={(event) => { setPage(1); setBranchId(event.target.value); }} className="h-11 w-full appearance-none rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm dark:border-white/10 dark:bg-white/5"><option value="">All branches</option>{visibleBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select><ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" /></label><button onClick={() => void loadAttendance()} disabled={loading} className="grid h-11 place-items-center rounded-xl border border-slate-200 dark:border-white/10"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button></div></section>
 
         <div className="mt-4 flex items-start gap-2 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs leading-5 text-blue-800 dark:border-blue-400/20 dark:bg-blue-400/10 dark:text-blue-200"><Timer className="mt-0.5 size-4 shrink-0" />Late, undertime, and overtime are calculated only when an active employee schedule exists. Without one, VisionTime records actual worked and break minutes without inventing schedule-based values.</div>
         {error && <div className="mt-4 flex gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"><CircleAlert className="mt-0.5 size-4 shrink-0" />{error}</div>}
 
         <section className="mt-5 overflow-hidden rounded-3xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-slate-900/70">
-          {loading && !data ? (
-            <div className="grid min-h-72 place-items-center"><LoaderCircle className="size-7 animate-spin text-blue-600" /></div>
-          ) : !data?.attendance.length ? (
-            <div className="grid min-h-72 place-items-center p-8 text-center"><div><div className="mx-auto grid size-14 place-items-center rounded-2xl bg-blue-50 text-blue-600"><Clock3 className="size-6" /></div><p className="mt-4 font-bold">No employees in this view</p></div></div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[980px] text-left">
-                <thead><tr className="border-b border-slate-200 text-[10px] font-black uppercase tracking-[0.14em] text-slate-400 dark:border-white/10"><th className="px-5 py-4">Employee</th><th className="px-4 py-4">Status</th><th className="px-4 py-4">Time in</th><th className="px-4 py-4">Time out</th><th className="px-4 py-4">Regular</th><th className="px-4 py-4">Late / Under</th><th className="px-4 py-4">OT / Break</th><th className="px-5 py-4 text-right">Actions</th></tr></thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-white/5">
-                  {data.attendance.map((row) => (
-                    <tr key={row.employeeId} className="hover:bg-slate-50/70 dark:hover:bg-white/[0.025]">
-                      <td className="px-5 py-4"><p className="text-sm font-bold">{row.employeeName}</p><p className="mt-0.5 font-mono text-[10px] font-bold text-blue-600">{row.employeeNumber} · {row.branchCode}</p></td>
-                      <td className="px-4 py-4"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${statusStyles[row.status]}`}>{statusLabels[row.status]}</span>{row.hasPendingCorrection && <p className="mt-1.5 text-[9px] font-bold text-amber-600">Correction pending</p>}</td>
-                      <td className="px-4 py-4 text-sm font-semibold">{timeLabel(row.firstTimeIn, organization.timezone)}</td>
-                      <td className="px-4 py-4 text-sm font-semibold">{timeLabel(row.lastTimeOut, organization.timezone)}</td>
-                      <td className="px-4 py-4 text-sm">{duration(row.regularMinutes)}</td>
-                      <td className="px-4 py-4 text-xs"><p>{duration(row.lateMinutes)} late</p><p className="mt-1 text-slate-400">{duration(row.undertimeMinutes)} under</p></td>
-                      <td className="px-4 py-4 text-xs"><p>{duration(row.overtimeMinutes)} OT</p><p className="mt-1 text-slate-400">{duration(row.breakMinutes)} break</p></td>
-                      <td className="px-5 py-4"><div className="flex justify-end gap-2">
-                        {canUse(data.scopes.edit, row.branchId) && <button type="button" onClick={() => openEvent(row.employeeId)} title="Record event" className="grid size-9 place-items-center rounded-xl border border-slate-200 text-blue-600 dark:border-white/10"><Clock3 className="size-4" /></button>}
-                        {row.attendanceDayId && !row.hasPendingCorrection && canUse(data.scopes.edit, row.branchId) && <button type="button" onClick={() => setCorrectionRow(row)} title="Request correction" className="grid size-9 place-items-center rounded-xl border border-slate-200 text-amber-600 dark:border-white/10"><FilePenLine className="size-4" /></button>}
-                        {row.attendanceDayId && canUse(data.scopes.void, row.branchId) && <button type="button" onClick={() => setDeleteRow(row)} title="Delete attendance" className="grid size-9 place-items-center rounded-xl border border-rose-200 text-rose-600 dark:border-rose-400/30"><Trash2 className="size-4" /></button>}
-                        {row.approvedAt && <span title="Approved" className="grid size-9 place-items-center text-emerald-600"><BadgeCheck className="size-4.5" /></span>}
-                      </div></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          {loading && !data ? <div className="grid min-h-72 place-items-center"><LoaderCircle className="size-7 animate-spin text-blue-600" /></div> : !data?.attendance.length ? <div className="grid min-h-72 place-items-center p-8 text-center"><div><div className="mx-auto grid size-14 place-items-center rounded-2xl bg-blue-50 text-blue-600"><Clock3 className="size-6" /></div><p className="mt-4 font-bold">No employees in this view</p></div></div> : <div className="overflow-x-auto"><table className="w-full min-w-[980px] text-left"><thead><tr className="border-b border-slate-200 text-[10px] font-black uppercase tracking-[0.14em] text-slate-400 dark:border-white/10"><th className="px-5 py-4">Employee</th><th className="px-4 py-4">Status</th><th className="px-4 py-4">Time in</th><th className="px-4 py-4">Time out</th><th className="px-4 py-4">Regular</th><th className="px-4 py-4">Late / Under</th><th className="px-4 py-4">OT / Break</th><th className="px-5 py-4 text-right">Actions</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-white/5">{data.attendance.map((row) => <tr key={row.employeeId} className="hover:bg-slate-50/70 dark:hover:bg-white/[0.025]"><td className="px-5 py-4"><p className="text-sm font-bold">{row.employeeName}</p><p className="mt-0.5 font-mono text-[10px] font-bold text-blue-600">{row.employeeNumber} · {row.branchCode}</p></td><td className="px-4 py-4"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${statusStyles[row.status]}`}>{statusLabels[row.status]}</span>{row.hasPendingCorrection && <p className="mt-1.5 text-[9px] font-bold text-amber-600">Correction pending</p>}</td><td className="px-4 py-4 text-sm font-semibold">{timeLabel(row.firstTimeIn, organization.timezone)}</td><td className="px-4 py-4 text-sm font-semibold">{timeLabel(row.lastTimeOut, organization.timezone)}</td><td className="px-4 py-4 text-sm">{duration(row.regularMinutes)}</td><td className="px-4 py-4 text-xs"><p>{duration(row.lateMinutes)} late</p><p className="mt-1 text-slate-400">{duration(row.undertimeMinutes)} under</p></td><td className="px-4 py-4 text-xs"><p>{duration(row.overtimeMinutes)} OT</p><p className="mt-1 text-slate-400">{duration(row.breakMinutes)} break</p></td><td className="px-5 py-4"><div className="flex justify-end gap-2">{canUse(data.scopes.edit, row.branchId) && <button onClick={() => openEvent(row.employeeId)} title="Record event" className="grid size-9 place-items-center rounded-xl border border-slate-200 text-blue-600 dark:border-white/10"><Clock3 className="size-4" /></button>}{row.attendanceDayId && !row.hasPendingCorrection && canUse(data.scopes.edit, row.branchId) && <button onClick={() => setCorrectionRow(row)} title="Request correction" className="grid size-9 place-items-center rounded-xl border border-slate-200 text-amber-600 dark:border-white/10"><FilePenLine className="size-4" /></button>}{row.approvedAt && <span title="Approved" className="grid size-9 place-items-center text-emerald-600"><BadgeCheck className="size-4.5" /></span>}</div></td></tr>)}</tbody></table></div>}
         </section>
+
+        {data && data.totalRows > data.pageSize && (
+          <nav aria-label="Attendance pages" className="mt-4 flex items-center justify-end gap-3 text-sm">
+            <span className="text-slate-500">{(data.page - 1) * data.pageSize + 1}–{Math.min(data.page * data.pageSize, data.totalRows)} of {data.totalRows}</span>
+            <button type="button" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)} className="rounded-xl border border-slate-200 px-4 py-2 disabled:opacity-40 dark:border-white/10">Previous</button>
+            <button type="button" disabled={page * data.pageSize >= data.totalRows || loading} onClick={() => setPage(page + 1)} className="rounded-xl border border-slate-200 px-4 py-2 disabled:opacity-40 dark:border-white/10">Next</button>
+          </nav>
+        )}
 
         {data?.capabilities.approve && (
           <section className="mt-6 rounded-3xl border border-slate-200/80 bg-white p-5 sm:p-6 dark:border-white/10 dark:bg-slate-900/70"><div className="flex items-center justify-between"><div><p className="font-bold">Pending corrections</p><p className="mt-1 text-xs text-slate-500">Review proposed attendance changes</p></div><span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700 dark:bg-amber-400/10 dark:text-amber-300">{data.pendingCorrections.length} pending</span></div>{!data.pendingCorrections.length ? <p className="mt-5 rounded-2xl bg-slate-50 p-4 text-sm text-slate-500 dark:bg-white/[0.03]">No pending correction requests.</p> : <div className="mt-5 space-y-3">{data.pendingCorrections.map((correction) => <div key={correction.id} className="flex flex-col gap-4 rounded-2xl border border-slate-200 p-4 sm:flex-row sm:items-center dark:border-white/10"><div className="min-w-0 flex-1"><p className="text-sm font-bold">{correction.employeeName}</p><p className="mt-1 text-xs text-slate-500">{correction.workDate} · {correction.branchName} · Proposed {statusLabels[correction.proposedStatus]}</p><p className="mt-2 text-xs leading-5 text-slate-600 dark:text-slate-300">{correction.reason}</p></div><div className="flex gap-2"><button disabled={saving} onClick={() => void reviewCorrection(correction, "REJECT")} className="inline-flex h-10 items-center gap-2 rounded-xl border border-rose-200 px-3 text-xs font-bold text-rose-600"><XCircle className="size-4" />Reject</button><button disabled={saving} onClick={() => void reviewCorrection(correction, "APPROVE")} className="inline-flex h-10 items-center gap-2 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white"><Check className="size-4" />Approve</button></div></div>)}</div>}</section>
@@ -542,7 +459,6 @@ export default function AttendanceClient({
 
       <AnimatePresence>{eventModalOpen && data && <EventModal employees={data.employees} initialEmployeeId={eventEmployeeId ?? undefined} saving={saving} onClose={() => !saving && setEventModalOpen(false)} onSubmit={recordEvent} />}</AnimatePresence>
       <AnimatePresence>{correctionRow && <CorrectionModal row={correctionRow} timezone={organization.timezone} saving={saving} onClose={() => !saving && setCorrectionRow(null)} onSubmit={requestCorrection} />}</AnimatePresence>
-      <AnimatePresence>{deleteRow && <DeleteAttendanceModal row={deleteRow} saving={saving} onClose={() => !saving && setDeleteRow(null)} onSubmit={(payload) => deleteAttendance(deleteRow, payload)} />}</AnimatePresence>
     </main>
   );
 }

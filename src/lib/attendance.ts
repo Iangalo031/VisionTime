@@ -31,6 +31,77 @@ function dayKey(workDate: string) {
   ];
 }
 
+type RecognitionWindow = {
+  workDate: string;
+  outcome: "TOO_EARLY" | "NON_WORK_DAY" | null;
+  startsAt?: Date;
+};
+
+/**
+ * Resolve the schedule day for a recognition event and block an early TIME_IN.
+ * Assigned schedules take precedence; without one we preserve the old behavior.
+ * Overnight shifts remain attached to the day on which the shift started.
+ */
+export async function recognitionWorkWindow(
+  client: PoolClient,
+  companyId: string,
+  employeeId: string,
+  capturedAt: string,
+  timezone: string,
+): Promise<RecognitionWindow> {
+  const datesResult = await client.query<{ today: string; yesterday: string }>(
+    `SELECT ($1::timestamptz AT TIME ZONE $2)::date::text AS today,
+            (($1::timestamptz AT TIME ZONE $2)::date - 1)::text AS yesterday`,
+    [capturedAt, timezone],
+  );
+  const { today, yesterday } = datesResult.rows[0];
+  const scheduleResult = await client.query<{ weeklyRules: Record<string, WeeklyRule> }>(
+    `SELECT ws.weekly_rules AS "weeklyRules"
+       FROM employee_schedules es
+       JOIN work_schedules ws ON ws.company_id = es.company_id AND ws.id = es.schedule_id
+      WHERE es.company_id = $1 AND es.employee_id = $2 AND ws.status = 'ACTIVE'
+        AND es.effective_from <= $3::date
+        AND (es.effective_to IS NULL OR es.effective_to >= $3::date)
+      ORDER BY es.effective_from DESC LIMIT 1`,
+    [companyId, employeeId, today],
+  );
+  const rules = scheduleResult.rows[0]?.weeklyRules;
+  if (!rules) return { workDate: today, outcome: null };
+
+  const bounds = async (date: string, rule: WeeklyRule | undefined) => {
+    const start = rule?.startTime ?? rule?.start;
+    const end = rule?.endTime ?? rule?.end;
+    const enabled = Boolean(rule && rule.enabled !== false && rule.isWorkDay !== false);
+    if (!enabled || !validTime(start) || !validTime(end)) return null;
+    const result = await client.query<{ startsAt: Date; endsAt: Date }>(
+      `SELECT (($1::date + $2::time) AT TIME ZONE $4) AS "startsAt",
+              ((CASE WHEN $3::time <= $2::time THEN $1::date + 1 ELSE $1::date END
+                + $3::time) AT TIME ZONE $4) AS "endsAt"`,
+      [date, start, end, timezone],
+    );
+    return result.rows[0];
+  };
+
+  const captured = new Date(capturedAt);
+  const previousRule = rules[dayKey(yesterday)];
+  const previousStart = previousRule?.startTime ?? previousRule?.start;
+  const previousEnd = previousRule?.endTime ?? previousRule?.end;
+  if (validTime(previousStart) && validTime(previousEnd) && previousEnd <= previousStart) {
+    const previous = await bounds(yesterday, previousRule);
+    if (previous && captured >= previous.startsAt && captured <= previous.endsAt) {
+      return { workDate: yesterday, outcome: null, startsAt: previous.startsAt };
+    }
+  }
+
+  const todayRule = rules[dayKey(today)];
+  const current = await bounds(today, todayRule);
+  if (!current) return { workDate: today, outcome: "NON_WORK_DAY" };
+  if (captured < current.startsAt) {
+    return { workDate: today, outcome: "TOO_EARLY", startsAt: current.startsAt };
+  }
+  return { workDate: today, outcome: null, startsAt: current.startsAt };
+}
+
 export async function localWorkDate(
   client: PoolClient,
   capturedAt: string,
@@ -193,10 +264,7 @@ export async function recalculateAttendanceDay(
         last_time_out = EXCLUDED.last_time_out,
         approved_by_user_id = NULL,
         approved_at = NULL,
-        calculation_version = EXCLUDED.calculation_version,
-        voided_at = NULL,
-        voided_by_user_id = NULL,
-        void_reason = NULL
+        calculation_version = EXCLUDED.calculation_version
       RETURNING id
     `,
     [

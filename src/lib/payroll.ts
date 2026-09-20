@@ -170,7 +170,6 @@ export async function calculateEmployeePayroll(
               late_minutes AS "lateMinutes", undertime_minutes AS "undertimeMinutes"
        FROM attendance_days
        WHERE company_id = $1 AND employee_id = $2
-         AND voided_at IS NULL
          AND work_date BETWEEN $3::date AND $4::date`,
       [input.companyId, input.employeeId, input.periodStart, input.periodEnd],
     ),
@@ -182,7 +181,6 @@ export async function calculateEmployeePayroll(
          AND ad.work_date BETWEEN lr.start_date AND lr.end_date AND lr.status = 'APPROVED'
        JOIN leave_types lt ON lt.company_id = lr.company_id AND lt.id = lr.leave_type_id AND lt.is_paid
        WHERE ad.company_id = $1 AND ad.employee_id = $2 AND ad.status = 'LEAVE'
-         AND ad.voided_at IS NULL
          AND ad.work_date BETWEEN $3::date AND $4::date`,
       [input.companyId, input.employeeId, input.periodStart, input.periodEnd],
     ),
