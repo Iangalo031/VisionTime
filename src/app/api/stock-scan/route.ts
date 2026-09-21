@@ -34,13 +34,15 @@ async function scannerContext(request: Request) {
   if (!employee || !canAccessBranch(consumeScope, employee.branchId)) {
     return { error: NextResponse.json({ ok: false, message: "Scanner access does not match your current employee branch. Ask the Owner to review your account." }, { status: 403 }) };
   }
-  return { tenant, employee };
+  const stationManageScope = authorization["cameras.manage"];
+  const branchStationManage = Boolean(stationManageScope && canAccessBranch(stationManageScope, employee.branchId));
+  return { tenant, employee, branchStationManage };
 }
 
 export async function GET(request: Request) {
   const context = await scannerContext(request);
   if ("error" in context) return context.error;
-  const { tenant, employee } = context;
+  const { tenant, employee, branchStationManage } = context;
   try {
     const rate = await consumeRateLimit({ request, companyId: tenant.companyId, subject: tenant.userId, policy: "employee-stock-scan-read", limit: 180, windowSeconds: 60 });
     if (!rate.allowed) return NextResponse.json({ ok: false, message: "Too many scanner requests." }, { status: 429, headers: rateLimitHeaders(rate) });
@@ -66,7 +68,13 @@ export async function GET(request: Request) {
        ORDER BY m.created_at DESC LIMIT 20`,
       [tenant.companyId, employee.branchId, tenant.userId],
     );
-    return NextResponse.json({ ok: true, organization: { name: tenant.companyName }, employee, history: history.rows }, { headers: { ...rateLimitHeaders(rate), "Cache-Control": "no-store, private" } });
+    return NextResponse.json({
+      ok: true,
+      organization: { name: tenant.companyName },
+      employee,
+      capabilities: { branchStationManage },
+      history: history.rows,
+    }, { headers: { ...rateLimitHeaders(rate), "Cache-Control": "no-store, private" } });
   } catch (error) {
     console.error("Employee stock scan page failed:", error instanceof Error ? error.message : "Unknown error");
     return NextResponse.json({ ok: false, message: "Unable to load the stock scanner." }, { status: 500 });

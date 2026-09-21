@@ -129,6 +129,7 @@ export async function GET(request: Request) {
           ON ad.company_id = e.company_id
          AND ad.employee_id = e.id
          AND ad.work_date = $2::date
+         AND ad.voided_at IS NULL
         LEFT JOIN LATERAL (
           SELECT count(*)::int AS event_count
           FROM attendance_events ae
@@ -206,6 +207,7 @@ export async function GET(request: Request) {
     );
 
     const approveScope = authorization["attendance.approve"];
+    const voidScope = authorization["attendance.void"];
     const correctionParameters: unknown[] = [tenant.companyId];
     let correctionScopeCondition = "AND false";
     if (approveScope?.companyWide) {
@@ -247,6 +249,7 @@ export async function GET(request: Request) {
          AND b.id = ac.branch_id
         WHERE ac.company_id = $1
           AND ac.status = 'PENDING'
+          AND ad.voided_at IS NULL
           ${correctionScopeCondition}
         ORDER BY ac.created_at ASC
         LIMIT 50
@@ -276,11 +279,13 @@ export async function GET(request: Request) {
       capabilities: {
         edit: Boolean(editScope),
         approve: Boolean(approveScope),
+        void: Boolean(voidScope),
       },
       scopes: {
         view: viewScope,
         edit: editScope ?? null,
         approve: approveScope ?? null,
+        void: voidScope ?? null,
       },
     });
   } catch (error) {

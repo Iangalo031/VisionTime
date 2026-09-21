@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=VisionTime Branch Workstation
+Comment=Stock Scanner with USB-only attendance status
+Exec=visiontime-branch-workstation
+Icon=applications-office
+Terminal=false
+Categories=Office;
+StartupNotify=true

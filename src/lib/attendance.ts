@@ -264,7 +264,10 @@ export async function recalculateAttendanceDay(
         last_time_out = EXCLUDED.last_time_out,
         approved_by_user_id = NULL,
         approved_at = NULL,
-        calculation_version = EXCLUDED.calculation_version
+        calculation_version = EXCLUDED.calculation_version,
+        voided_at = NULL,
+        voided_by_user_id = NULL,
+        void_reason = NULL
       RETURNING id
     `,
     [

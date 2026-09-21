@@ -4,11 +4,13 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { authClient } from "@/lib/auth-client";
 import { Boxes, CheckCircle2, History, LoaderCircle, LogOut, PackageMinus, RotateCcw, ScanBarcode, XCircle } from "lucide-react";
 import BranchBroadcastListener from "./branch-broadcast-listener";
+import BranchAttendanceStatus from "./branch-attendance-status";
 
 type ScannerData = {
   ok: true;
   organization: { name: string };
   employee: { employeeId: string; employeeNumber: string; employeeName: string; branchId: string; branchName: string };
+  capabilities: { branchStationManage: boolean };
   history: Array<{ id: string; sku: string; barcode: string; itemName: string; unit: string; quantity: number; remainingQuantity: number; createdAt: string; voided: boolean; canVoid: boolean }>;
 };
 type ScanResult = { movementId: string; item: { sku: string; barcode: string; name: string; unit: string }; deductedQuantity: number; remainingQuantity: number };
@@ -105,6 +107,8 @@ export default function StockScanClient() {
       <header className="flex items-center gap-3 py-3"><div className="grid size-12 place-items-center rounded-2xl bg-emerald-500 text-slate-950"><Boxes className="size-6" /></div><div className="min-w-0 flex-1"><p className="text-xl font-black">VisionTime Stock Scanner</p><p className="truncate text-xs text-emerald-200/70">{data?.organization.name ?? "Loading company…"}</p></div><button onClick={() => void signOut()} className="grid size-11 place-items-center rounded-xl border border-white/10 bg-white/5" title="Sign out"><LogOut className="size-5" /></button></header>
 
       <section className="mt-5 overflow-hidden rounded-[2rem] border border-emerald-400/20 bg-gradient-to-br from-emerald-500/20 to-cyan-400/5 p-6 sm:p-8"><div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-xs font-black uppercase tracking-[.18em] text-emerald-300">Employee scanner access</p><h1 className="mt-3 text-3xl font-semibold tracking-[-.04em]">{data?.employee.employeeName ?? "Loading…"}</h1><p className="mt-2 text-sm text-slate-300">{data ? `${data.employee.employeeNumber} · ${data.employee.branchName}` : "Checking assigned branch…"}</p></div><div className="grid gap-3"><BranchBroadcastListener /><div className={`rounded-2xl border px-4 py-3 ${scannerActive ? "border-emerald-300 bg-emerald-300/15" : "border-white/10 bg-black/20"}`}><div className="flex items-center gap-2 font-black"><ScanBarcode className="size-5 text-emerald-300" />{scannerActive ? "Scanner detected" : "Scanner ready"}</div><p className="mt-1 text-[10px] text-slate-400">Every successful scan deducts stock immediately</p></div></div></div></section>
+
+      <BranchAttendanceStatus canManage={Boolean(data?.capabilities.branchStationManage)} />
 
       <form onSubmit={submit} className="mt-5 rounded-[2rem] border border-white/10 bg-white/[.06] p-5 sm:p-7"><div className="flex items-center gap-2"><PackageMinus className="size-6 text-emerald-400" /><div><h2 className="font-black">Scan stock being opened</h2><p className="mt-0.5 text-xs text-slate-400">Default quantity is always 1. Change it before scanning only when needed.</p></div></div><div className="mt-5 grid gap-3 sm:grid-cols-[1fr_140px_auto]"><input ref={inputRef} value={barcode} onChange={(event) => setBarcode(event.target.value)} placeholder="Scan barcode here" autoComplete="off" className="h-14 rounded-2xl border border-white/10 bg-black/25 px-5 text-lg font-black outline-none placeholder:text-slate-600 focus:border-emerald-400" /><label className="relative"><span className="absolute left-3 top-2 text-[9px] font-black uppercase tracking-wider text-slate-500">Quantity</span><input type="number" min="0.0001" max="1000" step="0.0001" value={quantity} onChange={(event) => setQuantity(event.target.value)} className="h-14 w-full rounded-2xl border border-white/10 bg-black/25 px-3 pt-3 text-lg font-black outline-none focus:border-emerald-400" /></label><button disabled={busy || !barcode.trim()} className="inline-flex h-14 items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-6 font-black text-slate-950 disabled:opacity-50">{busy ? <LoaderCircle className="size-5 animate-spin" /> : <ScanBarcode className="size-5" />}Deduct</button></div></form>
 

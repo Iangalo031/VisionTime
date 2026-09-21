@@ -141,9 +141,10 @@ export async function PATCH(
             break_minutes = $10,
             approved_by_user_id = $11,
             approved_at = now(),
-            calculation_version = 'manual-correction-v1'
-          WHERE company_id = $1
-            AND id = $2
+          calculation_version = 'manual-correction-v1'
+        WHERE company_id = $1
+          AND id = $2
+          AND voided_at IS NULL
         `,
         [
           tenant.companyId,
