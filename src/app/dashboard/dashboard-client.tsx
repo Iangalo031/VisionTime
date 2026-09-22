@@ -317,7 +317,7 @@ function Sidebar({
                       ? "bg-blue-600 text-white shadow-lg shadow-blue-600/20"
                       : item.active
                         ? "text-slate-700 hover:bg-blue-50 hover:text-blue-700 dark:text-slate-200 dark:hover:bg-blue-400/10 dark:hover:text-cyan-300"
-                      : "cursor-not-allowed text-slate-500 opacity-70 dark:text-slate-400"
+                        : "cursor-not-allowed text-slate-500 opacity-70 dark:text-slate-400"
                   }`}
                 >
                   <Icon className="size-5 shrink-0" aria-hidden="true" />
@@ -340,7 +340,11 @@ function Sidebar({
           <div className="mt-3 space-y-1.5">
             {[
               { label: "Settings", icon: Settings, href: "/settings" },
-              { label: "Audit & Security", icon: ShieldCheck, href: "/audit-logs" },
+              {
+                label: "Audit & Security",
+                icon: ShieldCheck,
+                href: "/audit-logs",
+              },
             ].map((item) => (
               <button
                 key={item.label}
@@ -431,7 +435,7 @@ export default function DashboardClient({
     async function loadSummary() {
       try {
         const response = await fetch("/api/dashboard/summary", {
-          cache: "no-store",
+          cache: "default",
         });
         const result = (await response.json()) as
           DashboardData | { message?: string };
@@ -635,8 +639,8 @@ export default function DashboardClient({
                 </h1>
                 <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-300 sm:text-base">
                   Your company boundary and Owner permissions are active.
-                  Employee, camera, attendance, and payroll modules will activate
-                  as each phase is built.
+                  Employee, camera, attendance, and payroll modules will
+                  activate as each phase is built.
                 </p>
               </div>
 

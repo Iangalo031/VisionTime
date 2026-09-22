@@ -15,6 +15,7 @@ There is no separate camera-control GUI and no video preview.  The Pi is intenti
 - VisionTime's cloud confidence rule remains authoritative.
 - At least three stable matching frames are always required before an event is sent.
 - Existing offline queue-and-retry logic is retained.
+- Recognition configuration is cached privately on the Pi for 15 minutes; this does not cache attendance submission.
 - A response marked **REVIEW** is shown as a review response, not a completed time-in/time-out.
 
 ## 1. Deploy this website update
@@ -40,12 +41,12 @@ This source contains the matching payload under:
 visiontime-branch-workstation/
 ```
 
-Or use the separately supplied `VisionTime_Branch_Workstation_USB_Only_v1.0.0.zip`.  Copy it to the Raspberry Pi, then run:
+Or use the separately supplied `VisionTime_Branch_Workstation_USB_Only_v1.0.2.zip`. Copy it to the Raspberry Pi, then run:
 
 ```bash
 cd ~/Downloads
-unzip -o VisionTime_Branch_Workstation_USB_Only_v1.0.0.zip
-cd VisionTime_Branch_Workstation_USB_Only_v1.0.0/pi-branch-workstation
+unzip -o VisionTime_Branch_Workstation_USB_Only_v1.0.2.zip
+cd VisionTime_Branch_Workstation_USB_Only_v1.0.2/pi-branch-workstation
 chmod +x install-visiontime-branch-workstation.sh
 sudo ./install-visiontime-branch-workstation.sh
 ```
@@ -73,7 +74,7 @@ The attendance block says one of the following:
 On the Pi, after pairing the Bluetooth speaker, run:
 
 ```bash
-cd ~/Downloads/VisionTime_Branch_Workstation_USB_Only_v1.0.0/pi-branch-workstation
+cd ~/Downloads/VisionTime_Branch_Workstation_USB_Only_v1.0.2/pi-branch-workstation
 sudo ./install-jarvis-neural-voice.sh
 ```
 
@@ -89,7 +90,8 @@ curl -s http://127.0.0.1:8787/api/branch-station/status
 Expected startup includes:
 
 ```text
-[branch-station] USB-only attendance module ready (v1.0.0); CCTV fallback and preview are disabled
+[smart-cache] Private Pi configuration cache ready (v1.0.0); remote refresh every 900s.
+[branch-station] USB-only attendance module ready (v1.0.2); CCTV fallback and preview are disabled
 [branch-station] USB-only input ready for ... (/dev/video0, 640x480)
 ```
 

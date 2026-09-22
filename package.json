@@ -1,13 +1,13 @@
 {
   "name": "visiontime",
-  "version": "10.10.3",
+  "version": "10.10.5",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "audit": "node scripts/phase10-security-audit.mjs && node scripts/phase10-5-settings-audit.mjs && node scripts/phase10-6-schedules-audit.mjs && node scripts/account-recovery-audit.mjs && node scripts/inventory-module-audit.mjs && node scripts/employee-stock-scanner-audit.mjs && node scripts/branch-broadcast-audit.mjs && node scripts/attendance-void-audit.mjs && node scripts/branch-workstation-audit.mjs"
+    "audit": "node scripts/phase10-security-audit.mjs && node scripts/phase10-5-settings-audit.mjs && node scripts/phase10-6-schedules-audit.mjs && node scripts/account-recovery-audit.mjs && node scripts/inventory-module-audit.mjs && node scripts/employee-stock-scanner-audit.mjs && node scripts/branch-broadcast-audit.mjs && node scripts/attendance-void-audit.mjs && node scripts/branch-workstation-audit.mjs && node scripts/low-request-mode-audit.mjs"
   },
   "dependencies": {
     "better-auth": "1.6.0",

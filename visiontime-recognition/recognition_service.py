@@ -65,7 +65,10 @@ SERVICE_HOST = os.getenv("VISIONTIME_RECOGNITION_HOST", "127.0.0.1")
 SERVICE_PORT = int(os.getenv("VISIONTIME_RECOGNITION_PORT", "8787"))
 MEDIAMTX_RTSP_PORT = int(os.getenv("VISIONTIME_MEDIAMTX_RTSP_PORT", "8554"))
 FRAME_INTERVAL_SECONDS = max(0.5, float(os.getenv("VISIONTIME_FRAME_INTERVAL_SECONDS", "0.5")))
-CONFIG_REFRESH_SECONDS = max(15.0, float(os.getenv("VISIONTIME_CONFIG_REFRESH_SECONDS", "60")))
+# Enrollment/configuration changes are not time-critical for a branch station.
+# Actual accepted attendance events still post immediately; only the next
+# configuration pull is deferred to reduce hosted API traffic.
+CONFIG_REFRESH_SECONDS = max(15.0, float(os.getenv("VISIONTIME_CONFIG_REFRESH_SECONDS", "900")))
 QUEUE_RETRY_SECONDS = max(5.0, float(os.getenv("VISIONTIME_QUEUE_RETRY_SECONDS", "15")))
 
 

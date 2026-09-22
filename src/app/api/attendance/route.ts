@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { privateResponseCache } from "@/lib/private-response-cache";
 import { pool } from "@/lib/postgres";
 import {
   canAccessBranch,
@@ -258,36 +259,40 @@ export async function GET(request: Request) {
     );
 
     const rows = daysResult.rows as Array<Record<string, unknown>>;
-    return NextResponse.json({
-      ok: true,
-      date,
-      attendance: rows,
-      branches: branchesResult.rows,
-      employees: employeesResult.rows,
-      pendingCorrections: correctionsResult.rows,
-      summary: {
-        roster: rows.length,
-        present: rows.filter((row) => row.status === "PRESENT" || row.status === "LATE").length,
-        late: rows.filter((row) => row.status === "LATE").length,
-        incomplete: rows.filter((row) => row.status === "INCOMPLETE").length,
-        noRecord: rows.filter((row) => row.status === "NO_RECORD").length,
-        overtimeMinutes: rows.reduce(
-          (total, row) => total + Number(row.overtimeMinutes ?? 0),
-          0,
-        ),
+    return NextResponse.json(
+      {
+        ok: true,
+        date,
+        attendance: rows,
+        branches: branchesResult.rows,
+        employees: employeesResult.rows,
+        pendingCorrections: correctionsResult.rows,
+        summary: {
+          roster: rows.length,
+          present: rows.filter((row) => row.status === "PRESENT" || row.status === "LATE").length,
+          late: rows.filter((row) => row.status === "LATE").length,
+          incomplete: rows.filter((row) => row.status === "INCOMPLETE").length,
+          noRecord: rows.filter((row) => row.status === "NO_RECORD").length,
+          overtimeMinutes: rows.reduce(
+            (total, row) => total + Number(row.overtimeMinutes ?? 0),
+            0,
+          ),
+        },
+        capabilities: {
+          edit: Boolean(editScope),
+          approve: Boolean(approveScope),
+          void: Boolean(voidScope),
+        },
+        scopes: {
+          view: viewScope,
+          edit: editScope ?? null,
+          approve: approveScope ?? null,
+          void: voidScope ?? null,
+        },
+        generatedAt: new Date().toISOString(),
       },
-      capabilities: {
-        edit: Boolean(editScope),
-        approve: Boolean(approveScope),
-        void: Boolean(voidScope),
-      },
-      scopes: {
-        view: viewScope,
-        edit: editScope ?? null,
-        approve: approveScope ?? null,
-        void: voidScope ?? null,
-      },
-    });
+      { headers: privateResponseCache(30) },
+    );
   } catch (error) {
     console.error(
       "Attendance page query failed:",

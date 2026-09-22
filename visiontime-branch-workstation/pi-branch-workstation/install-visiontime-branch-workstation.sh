@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # VisionTime Branch Workstation installer
 #
-# Installs USB-webcam-only attendance on the Pi.  It safely replaces the older
-# Camera Control hook when present, but leaves the hosted VisionTime app,
+# Installs USB-webcam-only attendance plus a private local config cache on the
+# Pi. It safely replaces the older Camera Control hook when present, but leaves the hosted VisionTime app,
 # enrollment models, agent token, queued events, CCTV credentials, and
 # MediaMTX installation untouched.  The attendance worker simply stops using
 # RTSP/MediaMTX as an input.
@@ -14,6 +14,7 @@ VISIONTIME_ROOT="${VISIONTIME_ROOT:-/opt/visiontime-pi3}"
 RECOGNITION_DIR="$VISIONTIME_ROOT/visiontime-recognition"
 SERVICE_FILE="$RECOGNITION_DIR/recognition_service.py"
 STATION_FILE="$RECOGNITION_DIR/visiontime_branch_station.py"
+CACHE_FILE="$RECOGNITION_DIR/visiontime_smart_cache.py"
 PYTHON_BIN="$VISIONTIME_ROOT/venv/bin/python"
 SERVICE_NAME="visiontime-recognition"
 DROPIN_DIR="/etc/systemd/system/${SERVICE_NAME}.service.d"
@@ -24,6 +25,8 @@ BACKUP_DIR="$RECOGNITION_DIR/backups/branch-workstation-$STAMP"
 SOURCE_PATCHED=0
 MODULE_INSTALLED=0
 MODULE_EXISTED=0
+CACHE_MODULE_INSTALLED=0
+CACHE_MODULE_EXISTED=0
 USB_DROPIN_INSTALLED=0
 USB_DROPIN_EXISTED=0
 AUDIO_DROPIN_INSTALLED=0
@@ -39,6 +42,7 @@ die() { printf '\n[VisionTime Branch Workstation] ERROR: %s\n' "$*" >&2; exit 1;
 
 [[ "${EUID:-$(id -u)}" -eq 0 ]] || die "Run this installer with sudo."
 [[ -f "$PAYLOAD_DIR/visiontime_branch_station.py" ]] || die "Installer payload is incomplete."
+[[ -f "$PAYLOAD_DIR/visiontime_smart_cache.py" ]] || die "Smart Cache payload is incomplete."
 [[ -f "$SERVICE_FILE" ]] || die "Could not find $SERVICE_FILE"
 [[ -x "$PYTHON_BIN" ]] || die "Could not find the VisionTime virtualenv Python at $PYTHON_BIN"
 command -v systemctl >/dev/null 2>&1 || die "systemctl is required on the Raspberry Pi."
@@ -56,6 +60,13 @@ rollback() {
         cp -a "$BACKUP_DIR/visiontime_branch_station.py" "$STATION_FILE"
       else
         rm -f "$STATION_FILE"
+      fi
+    fi
+    if [[ "$CACHE_MODULE_INSTALLED" -eq 1 ]]; then
+      if [[ "$CACHE_MODULE_EXISTED" -eq 1 ]]; then
+        cp -a "$BACKUP_DIR/visiontime_smart_cache.py" "$CACHE_FILE"
+      else
+        rm -f "$CACHE_FILE"
       fi
     fi
     if [[ "$USB_DROPIN_INSTALLED" -eq 1 ]]; then
@@ -128,6 +139,10 @@ if [[ -f "$STATION_FILE" ]]; then
   MODULE_EXISTED=1
   cp -a "$STATION_FILE" "$BACKUP_DIR/visiontime_branch_station.py"
 fi
+if [[ -f "$CACHE_FILE" ]]; then
+  CACHE_MODULE_EXISTED=1
+  cp -a "$CACHE_FILE" "$BACKUP_DIR/visiontime_smart_cache.py"
+fi
 if [[ -f "$USB_DROPIN" ]]; then
   USB_DROPIN_EXISTED=1
   cp -a "$USB_DROPIN" "$BACKUP_DIR/visiontime-branch-station-usb.conf"
@@ -149,8 +164,11 @@ systemctl stop "$SERVICE_NAME"
 install -m 0644 "$PAYLOAD_DIR/visiontime_branch_station.py" "$STATION_FILE.new"
 mv -f "$STATION_FILE.new" "$STATION_FILE"
 MODULE_INSTALLED=1
+install -m 0644 "$PAYLOAD_DIR/visiontime_smart_cache.py" "$CACHE_FILE.new"
+mv -f "$CACHE_FILE.new" "$CACHE_FILE"
+CACHE_MODULE_INSTALLED=1
 
-say "Replacing camera input with direct USB-only attendance"
+say "Installing private Smart Cache and direct USB-only attendance"
 "$PYTHON_BIN" - "$SERVICE_FILE" <<'PY'
 from pathlib import Path
 import os
@@ -160,51 +178,66 @@ import sys
 
 path = Path(sys.argv[1])
 text = path.read_text(encoding="utf-8")
-old_pattern = re.compile(
+camera_control_pattern = re.compile(
     r"(?m)^# VisionTime Camera Control GUI hook \(installed\)\n"
     r"from visiontime_camera_control import install_camera_control\n"
     r"install_camera_control\(app, state\)\n?"
 )
-new_marker = "# VisionTime Branch Workstation USB-only hook (installed)"
-new_hook = (
-    new_marker
-    + "\nfrom visiontime_branch_station import install_branch_station\n"
-    + "install_branch_station(app, state)\n"
-)
-new_pattern = re.compile(
+legacy_branch_pattern = re.compile(
     r"(?m)^# VisionTime Branch Workstation USB-only hook \(installed\)\n"
     r"from visiontime_branch_station import install_branch_station\n"
     r"install_branch_station\(app, state\)\n?"
 )
+smart_branch_marker = "# VisionTime Smart Cache + Branch Workstation USB-only hook (installed)"
+smart_branch_hook = (
+    smart_branch_marker
+    + "\nfrom visiontime_smart_cache import install_smart_config_cache\n"
+    + "install_smart_config_cache(state)\n"
+    + "from visiontime_branch_station import install_branch_station\n"
+    + "install_branch_station(app, state)\n"
+)
+smart_branch_pattern = re.compile(
+    r"(?m)^# VisionTime Smart Cache \+ Branch Workstation USB-only hook \(installed\)\n"
+    r"from visiontime_smart_cache import install_smart_config_cache\n"
+    r"install_smart_config_cache\(state\)\n"
+    r"from visiontime_branch_station import install_branch_station\n"
+    r"install_branch_station\(app, state\)\n?"
+)
 
-old_count = len(old_pattern.findall(text))
-new_count = len(new_pattern.findall(text))
-if old_count > 1 or new_count > 1 or (old_count and new_count):
+counts = [
+    len(camera_control_pattern.findall(text)),
+    len(legacy_branch_pattern.findall(text)),
+    len(smart_branch_pattern.findall(text)),
+]
+if any(count > 1 for count in counts) or sum(counts) > 1:
     raise SystemExit("Existing VisionTime camera hook is ambiguous; no source was changed.")
-if old_count == 1:
-    text = old_pattern.sub("", text)
-if new_count == 1:
-    text = new_pattern.sub(new_hook, text)
+if counts[2] == 1:
+    text = smart_branch_pattern.sub(smart_branch_hook, text)
+elif counts[1] == 1:
+    text = legacy_branch_pattern.sub(smart_branch_hook, text)
+elif counts[0] == 1:
+    text = camera_control_pattern.sub(smart_branch_hook, text)
 else:
     matches = list(re.finditer(r"(?m)^state = RecognitionState\(engine\)\s*$", text))
     if len(matches) != 1:
         raise SystemExit("Could not locate the recognition-state anchor; no source was changed.")
     end = matches[0].end()
-    text = text[:end] + "\n\n" + new_hook + text[end:]
+    text = text[:end] + "\n\n" + smart_branch_hook + text[end:]
 
 temporary = path.with_suffix(".branch-station.tmp")
 temporary.write_text(text, encoding="utf-8")
 os.chmod(temporary, stat.S_IMODE(path.stat().st_mode))
 temporary.replace(path)
-print("USB-only Branch Workstation hook installed.")
+print("Smart Cache + USB-only Branch Workstation hook installed.")
 PY
 SOURCE_PATCHED=1
 
 say "Validating Python before restart"
-"$PYTHON_BIN" -m py_compile "$SERVICE_FILE" "$STATION_FILE"
+"$PYTHON_BIN" -m py_compile "$SERVICE_FILE" "$STATION_FILE" "$CACHE_FILE"
 PYTHONPATH="$RECOGNITION_DIR" "$PYTHON_BIN" - <<'PY'
 import visiontime_branch_station
-print("Branch Workstation", visiontime_branch_station.STATION_VERSION, "validated.")
+import visiontime_smart_cache
+print("Branch Workstation", visiontime_branch_station.STATION_VERSION, "· Smart Cache", visiontime_smart_cache.SMART_CACHE_VERSION, "validated.")
 PY
 
 say "Writing safe Pi service settings"
@@ -215,6 +248,10 @@ printf '%s\n' \
   'Environment="VISIONTIME_WEBCAM_WIDTH=640"' \
   'Environment="VISIONTIME_WEBCAM_HEIGHT=480"' \
   'Environment="VISIONTIME_WEBCAM_FPS=10"' \
+  'Environment="VISIONTIME_CONFIG_REFRESH_SECONDS=900"' \
+  'Environment="VISIONTIME_CONFIG_CACHE_SECONDS=900"' \
+  'Environment="VISIONTIME_CONFIG_CACHE_MAX_STALE_SECONDS=86400"' \
+  'Environment="VISIONTIME_CONFIG_CACHE_RETRY_SECONDS=60"' \
   > "$USB_DROPIN.new"
 chmod 0644 "$USB_DROPIN.new"
 mv -f "$USB_DROPIN.new" "$USB_DROPIN"
@@ -273,6 +310,7 @@ fi
 trap - ERR
 say "Installed successfully"
 printf '%s\n' 'Attendance now uses only the attached USB webcam. CCTV, RTSP, MediaMTX, and preview are never used as fallback.'
+printf '%s\n' 'Pi recognition configuration is cached privately for 15 minutes; attendance events still sync immediately.'
 printf '%s\n' 'Open the Desktop icon “VisionTime Branch Workstation” to use the Stock Scanner as the single branch screen.'
 printf '%s\n' 'If the webcam is disconnected, attendance is paused safely until it is reconnected.'
 printf '%s\n' 'For the British Jarvis voice, run: sudo ./install-jarvis-neural-voice.sh'

@@ -39,7 +39,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel
 
 
-STATION_VERSION = "1.0.0"
+STATION_VERSION = "1.0.2"
 DIRECTORY = Path(__file__).resolve().parent
 DATA_DIRECTORY = DIRECTORY / "data"
 SETTINGS_PATH = DATA_DIRECTORY / "branch-station.json"

@@ -1,5 +1,13 @@
 # VisionTime
 
+## Smart Cache Mode v10.10.5
+
+`INSTALL_LOW_REQUEST_MODE.md` documents the Smart Cache release for the
+website, optional Windows edge worker, and USB-only Pi branch station. It uses
+short-lived private browser responses, local protected worker config caches,
+and change-only camera status reports to reduce background requests without
+delaying actual attendance event delivery.
+
 ## Schedule-gated recognition attendance
 
 Face-recognition `TIME_IN` events now honor the employee's active assigned work

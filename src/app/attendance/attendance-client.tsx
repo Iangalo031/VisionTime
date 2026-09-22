@@ -99,6 +99,7 @@ type Correction = {
 
 type AttendanceResponse = {
   ok: true;
+  generatedAt: string;
   date: string;
   attendance: AttendanceRow[];
   branches: Branch[];
@@ -388,14 +389,18 @@ export default function AttendanceClient({
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  const loadAttendance = useCallback(async () => {
+  const loadAttendance = useCallback(async (force = false) => {
     setLoading(true);
     setError("");
     const params = new URLSearchParams({ date });
     if (branchId) params.set("branchId", branchId);
     if (debouncedSearch) params.set("search", debouncedSearch);
     try {
-      const response = await fetch(`/api/attendance?${params}`, { cache: "no-store" });
+      const response = await fetch(`/api/attendance?${params}`, {
+        // Browser cache is private and varies by credentials. Mutations and
+        // the refresh button intentionally bypass it.
+        cache: force ? "no-store" : "default",
+      });
       const result = (await response.json()) as AttendanceResponse | { message?: string };
       if (!response.ok || !("ok" in result) || !result.ok) throw new Error("message" in result ? result.message : "Unable to load attendance.");
       setData(result);
@@ -407,9 +412,16 @@ export default function AttendanceClient({
   }, [branchId, date, debouncedSearch]);
 
   useEffect(() => {
-    void loadAttendance();
-    const timer = window.setInterval(() => void loadAttendance(), 15_000);
-    return () => window.clearInterval(timer);
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") void loadAttendance();
+    };
+    const onVisibilityChange = () => refreshWhenVisible();
+
+    refreshWhenVisible();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, [loadAttendance]);
 
   const visibleBranches = useMemo(() => data?.branches.filter((branch) => canUse(data.scopes.view, branch.id)) ?? [], [data]);
@@ -422,7 +434,7 @@ export default function AttendanceClient({
       if (!response.ok) throw new Error(result.message ?? "Unable to record event.");
       setEventModalOpen(false);
       setEventEmployeeId(null);
-      await loadAttendance();
+      await loadAttendance(true);
     } finally { setSaving(false); }
   }
 
@@ -433,7 +445,7 @@ export default function AttendanceClient({
       const result = (await response.json()) as { message?: string };
       if (!response.ok) throw new Error(result.message ?? "Unable to request correction.");
       setCorrectionRow(null);
-      await loadAttendance();
+      await loadAttendance(true);
     } finally { setSaving(false); }
   }
 
@@ -453,7 +465,7 @@ export default function AttendanceClient({
       const result = (await response.json()) as { message?: string };
       if (!response.ok) throw new Error(result.message ?? "Unable to delete attendance.");
       setDeleteRow(null);
-      await loadAttendance();
+      await loadAttendance(true);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to delete attendance.");
       throw caught;
@@ -469,7 +481,7 @@ export default function AttendanceClient({
       const response = await fetch(`/api/attendance/corrections/${correction.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, reviewNote }) });
       const result = (await response.json()) as { message?: string };
       if (!response.ok) throw new Error(result.message ?? "Unable to review correction.");
-      await loadAttendance();
+      await loadAttendance(true);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to review correction.");
     } finally { setSaving(false); }
@@ -497,7 +509,7 @@ export default function AttendanceClient({
 
         <section className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{cards.map(([label, value, Icon, style]) => <div key={label} className="rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-white/10 dark:bg-slate-900/70"><div className="flex items-center gap-3"><div className={`grid size-10 place-items-center rounded-xl ${style}`}><Icon className="size-4.5" /></div><div><p className="text-xs text-slate-500">{label}</p><p className="text-2xl font-semibold">{value}</p></div></div></div>)}</section>
 
-        <section className="mt-5 rounded-3xl border border-slate-200/80 bg-white p-4 dark:border-white/10 dark:bg-slate-900/70"><div className="grid gap-3 md:grid-cols-[180px_1fr_220px_auto]"><label className="relative"><CalendarDays className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm dark:border-white/10 dark:bg-white/5" /></label><label className="relative"><Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search employee…" className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm dark:border-white/10 dark:bg-white/5" /></label><label className="relative"><Building2 className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><select value={branchId} onChange={(event) => setBranchId(event.target.value)} className="h-11 w-full appearance-none rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm dark:border-white/10 dark:bg-white/5"><option value="">All branches</option>{visibleBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select><ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" /></label><button onClick={() => void loadAttendance()} disabled={loading} className="grid h-11 place-items-center rounded-xl border border-slate-200 dark:border-white/10"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button></div></section>
+        <section className="mt-5 rounded-3xl border border-slate-200/80 bg-white p-4 dark:border-white/10 dark:bg-slate-900/70"><div className="grid gap-3 md:grid-cols-[180px_1fr_220px_auto]"><label className="relative"><CalendarDays className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm dark:border-white/10 dark:bg-white/5" /></label><label className="relative"><Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search employee…" className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm dark:border-white/10 dark:bg-white/5" /></label><label className="relative"><Building2 className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><select value={branchId} onChange={(event) => setBranchId(event.target.value)} className="h-11 w-full appearance-none rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm dark:border-white/10 dark:bg-white/5"><option value="">All branches</option>{visibleBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select><ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" /></label><button onClick={() => void loadAttendance(true)} disabled={loading} title="Refresh live attendance data" className="grid h-11 place-items-center rounded-xl border border-slate-200 dark:border-white/10"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button></div><p className="mt-3 text-[11px] text-slate-500">Private cache is used only for this signed-in browser. Attendance updates immediately after an action or manual refresh.</p></section>
 
         <div className="mt-4 flex items-start gap-2 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs leading-5 text-blue-800 dark:border-blue-400/20 dark:bg-blue-400/10 dark:text-blue-200"><Timer className="mt-0.5 size-4 shrink-0" />Late, undertime, and overtime are calculated only when an active employee schedule exists. Without one, VisionTime records actual worked and break minutes without inventing schedule-based values.</div>
         {error && <div className="mt-4 flex gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"><CircleAlert className="mt-0.5 size-4 shrink-0" />{error}</div>}

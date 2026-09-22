@@ -12,6 +12,7 @@ import {
   getTenantContext,
   type PermissionScope,
 } from "@/lib/tenant";
+import { privateResponseCache } from "@/lib/private-response-cache";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -119,14 +120,18 @@ export async function GET(request: Request) {
       branchParameters,
     );
 
-    return NextResponse.json({
-      ok: true,
-      cameras: camerasResult.rows,
-      agents: agentsResult.rows,
-      branches: branchesResult.rows,
-      capabilities: { manage: Boolean(authorization["cameras.manage"]) },
-      scopes: { view: viewScope, manage: authorization["cameras.manage"] ?? null },
-    });
+    return NextResponse.json(
+      {
+        ok: true,
+        cameras: camerasResult.rows,
+        agents: agentsResult.rows,
+        branches: branchesResult.rows,
+        capabilities: { manage: Boolean(authorization["cameras.manage"]) },
+        scopes: { view: viewScope, manage: authorization["cameras.manage"] ?? null },
+        generatedAt: new Date().toISOString(),
+      },
+      { headers: privateResponseCache(120) },
+    );
   } catch (error) {
     console.error("Camera list failed:", error instanceof Error ? error.message : "Unknown database error");
     return NextResponse.json({ ok: false, message: "Unable to load cameras." }, { status: 500 });

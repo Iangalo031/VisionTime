@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { privateResponseCache } from "@/lib/private-response-cache";
 import { pool } from "@/lib/postgres";
 import { getAuthorizationMap, getTenantContext } from "@/lib/tenant";
 
@@ -77,14 +78,18 @@ export async function GET(request: Request) {
         [tenant.companyId],
       ),
     ]);
-    return NextResponse.json({
-      ok: true,
-      employees: employees.rows,
-      agents: agents.rows,
-      capabilities: { manage: Boolean(authorization["biometrics.manage"]) },
-      manageScope: authorization["biometrics.manage"] ?? null,
-      localServiceUrl: "http://127.0.0.1:8787",
-    });
+    return NextResponse.json(
+      {
+        ok: true,
+        employees: employees.rows,
+        agents: agents.rows,
+        capabilities: { manage: Boolean(authorization["biometrics.manage"]) },
+        manageScope: authorization["biometrics.manage"] ?? null,
+        localServiceUrl: "http://127.0.0.1:8787",
+        generatedAt: new Date().toISOString(),
+      },
+      { headers: privateResponseCache(60) },
+    );
   } catch (error) {
     console.error("Face enrollment list failed:", error instanceof Error ? error.message : "Unknown error");
     return NextResponse.json({ ok: false, message: "Unable to load face enrollment." }, { status: 500 });
