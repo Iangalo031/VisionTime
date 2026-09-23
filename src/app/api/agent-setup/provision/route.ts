@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { provisionAgentTunnel } from "@/lib/agent-cloudflare";
-import { cameraEncryptionKeyId, encryptCameraSecret } from "@/lib/camera-crypto";
 import { generateAgentToken, hashAgentToken } from "@/lib/edge-auth";
 import { pool } from "@/lib/postgres";
 import { consumeRateLimit, rateLimitHeaders } from "@/lib/security";
@@ -11,6 +10,13 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+// Agent v3 never sends its USB/CCTV credentials to the website. These fields
+// only exist because the legacy cameras table still requires a byte value.
+// Do not make zero-config workstation provisioning depend on a cloud
+// credential-encryption key when there is no secret to encrypt.
+const agentManagedCredentialPlaceholder = Buffer.from("visiontime-agent-local-only", "utf8");
+const agentManagedCredentialKeyId = "agent-local-only";
 
 function text(value: unknown, maximum: number) {
   return typeof value === "string" ? value.trim().slice(0, maximum) : "";
@@ -149,9 +155,9 @@ export async function POST(request: Request) {
          ) RETURNING id::text AS id`,
         [
           tenant.companyId, branchId, agentId,
-          encryptCameraSecret("managed-local-station"),
-          encryptCameraSecret("not-an-rtsp-password"),
-          cameraEncryptionKeyId(),
+          agentManagedCredentialPlaceholder,
+          agentManagedCredentialPlaceholder,
+          agentManagedCredentialKeyId,
         ],
       );
       stationCameraId = insertedStation.rows[0].id;

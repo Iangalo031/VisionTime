@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { cameraEncryptionKeyId, encryptCameraSecret } from "@/lib/camera-crypto";
 import { authenticateEdgeAgent } from "@/lib/edge-auth";
 import { pool } from "@/lib/postgres";
 import { consumeEdgeAgentRateLimit, rateLimitHeaders } from "@/lib/security";
@@ -11,6 +10,12 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}
 const hostPattern = /^[A-Za-z0-9.-]+$/;
 const streamKeyPattern = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const statuses = new Set(["ONLINE", "OFFLINE", "CONNECTING", "ERROR"]);
+
+// CCTV credentials remain only in the Agent's encrypted Windows vault. The
+// cloud row is monitoring metadata, so use a non-secret legacy-table marker
+// instead of requiring CAMERA_CREDENTIALS_KEY just to insert that metadata.
+const agentManagedCredentialPlaceholder = Buffer.from("visiontime-agent-local-only", "utf8");
+const agentManagedCredentialKeyId = "agent-local-only";
 
 type CCTV = {
   id: string;
@@ -116,8 +121,8 @@ export async function POST(request: Request) {
         [
           camera.id, agent.companyId, agent.branchId, agent.id, camera.name, camera.deviceModel,
           camera.hostname, camera.port, `/${camera.streamKey}`, previewUrl,
-          encryptCameraSecret("managed-by-agent"), encryptCameraSecret("not-a-camera-password"),
-          cameraEncryptionKeyId(), camera.status, camera.healthDetail, camera.resolution, camera.bitrateKbps,
+          agentManagedCredentialPlaceholder, agentManagedCredentialPlaceholder,
+          agentManagedCredentialKeyId, camera.status, camera.healthDetail, camera.resolution, camera.bitrateKbps,
         ],
       );
     }
