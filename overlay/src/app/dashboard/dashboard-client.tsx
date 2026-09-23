@@ -54,6 +54,7 @@ type DashboardData = {
     cameras: number;
     attendanceToday: number;
     onlineAgents: number;
+    agentHealth: AgentHealth[];
     companies: number;
   };
   database: {
@@ -62,6 +63,21 @@ type DashboardData = {
     permissionCount: number;
   };
   generatedAt: string;
+};
+
+type AgentHealth = {
+  id: string;
+  branchId: string;
+  branchName: string;
+  name: string;
+  status: "ONLINE" | "OFFLINE" | "ERROR" | "DISABLED";
+  recognition: string;
+  mediaMtx: string;
+  usbCamera: string;
+  employeesSynced: number;
+  cctvTotal: number;
+  cctvOnline: number;
+  lastHeartbeatAt: string | null;
 };
 
 type NavigationItem = {
@@ -160,6 +176,7 @@ const emptyDashboard: DashboardData["summary"] = {
   cameras: 0,
   attendanceToday: 0,
   onlineAgents: 0,
+  agentHealth: [],
   companies: 0,
 };
 
@@ -230,6 +247,58 @@ function MetricCard({
         </div>
       </Surface>
     </motion.div>
+  );
+}
+
+function AgentStatus({ label, value }: { label: string; value: string }) {
+  const online = value === "ONLINE";
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 dark:bg-white/[0.04]">
+      <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">{label}</span>
+      <span className={online ? "text-[10px] font-black tracking-[0.12em] text-emerald-600 dark:text-emerald-300" : "text-[10px] font-black tracking-[0.12em] text-slate-500 dark:text-slate-400"}>{value}</span>
+    </div>
+  );
+}
+
+function AgentHealthPanel({ agents }: { agents: AgentHealth[] }) {
+  return (
+    <Surface className="mt-6 overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-5 py-5 sm:px-6 dark:border-white/10">
+        <div>
+          <h2 className="font-bold tracking-[-0.02em] text-slate-950 dark:text-white">Branch workstation health</h2>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">VisionTime Agent v3 keeps USB attendance and CCTV monitoring separate.</p>
+        </div>
+        <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+          {agents.filter((agent) => agent.status === "ONLINE").length}/{agents.length} online
+        </span>
+      </div>
+      {agents.length ? (
+        <div className="grid gap-4 p-5 sm:p-6 xl:grid-cols-2">
+          {agents.map((agent) => (
+            <div key={agent.id} className="rounded-3xl border border-slate-200/80 p-4 dark:border-white/10">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-black text-slate-950 dark:text-white">{agent.branchName}</p>
+                  <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">Managed branch workstation</p>
+                </div>
+                <span className={agent.status === "ONLINE" ? "rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-black tracking-[0.12em] text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300" : "rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-black tracking-[0.12em] text-slate-600 dark:bg-white/5 dark:text-slate-300"}>{agent.status}</span>
+              </div>
+              <div className="mt-4 grid gap-2 sm:grid-cols-3">
+                <AgentStatus label="Recognition" value={agent.recognition} />
+                <AgentStatus label="MediaMTX" value={agent.mediaMtx} />
+                <AgentStatus label="USB Camera" value={agent.usbCamera} />
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                <span className="rounded-xl bg-blue-50 px-3 py-2 font-bold text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">{agent.employeesSynced} employees synced</span>
+                <span className="rounded-xl bg-violet-50 px-3 py-2 font-bold text-violet-700 dark:bg-violet-500/10 dark:text-violet-300">{agent.cctvOnline}/{agent.cctvTotal} CCTV online</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="p-6 text-sm text-slate-500 dark:text-slate-400">No branch workstation has been installed yet. Download VisionTime Agent, sign in, select a branch, and choose its USB webcam.</div>
+      )}
+    </Surface>
   );
 }
 
@@ -317,7 +386,7 @@ function Sidebar({
                       ? "bg-blue-600 text-white shadow-lg shadow-blue-600/20"
                       : item.active
                         ? "text-slate-700 hover:bg-blue-50 hover:text-blue-700 dark:text-slate-200 dark:hover:bg-blue-400/10 dark:hover:text-cyan-300"
-                      : "cursor-not-allowed text-slate-500 opacity-70 dark:text-slate-400"
+                        : "cursor-not-allowed text-slate-500 opacity-70 dark:text-slate-400"
                   }`}
                 >
                   <Icon className="size-5 shrink-0" aria-hidden="true" />
@@ -340,7 +409,11 @@ function Sidebar({
           <div className="mt-3 space-y-1.5">
             {[
               { label: "Settings", icon: Settings, href: "/settings" },
-              { label: "Audit & Security", icon: ShieldCheck, href: "/audit-logs" },
+              {
+                label: "Audit & Security",
+                icon: ShieldCheck,
+                href: "/audit-logs",
+              },
             ].map((item) => (
               <button
                 key={item.label}
@@ -370,14 +443,14 @@ function Sidebar({
                       : "bg-slate-500"
                   }`}
                 />
-                <span className="text-xs font-bold">Edge agents</span>
+                <span className="text-xs font-bold">Branch workstations</span>
               </div>
               <span className="text-xs font-semibold text-slate-300">
                 {onlineAgents} online
               </span>
             </div>
             <p className="mt-2 text-[11px] leading-5 text-slate-400">
-              Camera recognition worker will be connected in Phase 5.
+              VisionTime Agent v3 reports USB attendance and CCTV health.
             </p>
           </div>
         </div>
@@ -397,7 +470,6 @@ export default function DashboardClient({
   const [mounted, setMounted] = useState(false);
   const [currentDate, setCurrentDate] = useState("");
   const [data, setData] = useState<DashboardData | null>(null);
-  const [onlineAgents, setOnlineAgents] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [signingOut, setSigningOut] = useState(false);
   const { resolvedTheme, setTheme } = useTheme();
@@ -432,7 +504,7 @@ export default function DashboardClient({
     async function loadSummary() {
       try {
         const response = await fetch("/api/dashboard/summary", {
-          cache: "no-store",
+          cache: "default",
         });
         const result = (await response.json()) as
           DashboardData | { message?: string };
@@ -456,28 +528,8 @@ export default function DashboardClient({
 
     void loadSummary();
 
-    // Device presence is independent of the main dashboard. A slow edge query
-    // must never delay employee, camera or attendance metrics.
-    const controller = new AbortController();
-    async function loadAgents() {
-      try {
-        const response = await fetch("/api/dashboard/agents", {
-          cache: "no-store", signal: controller.signal,
-        });
-        if (!response.ok) return;
-        const result = (await response.json()) as { ok: boolean; onlineAgents: number };
-        if (active && result.ok) setOnlineAgents(result.onlineAgents);
-      } catch { /* A disconnected worker does not block the dashboard. */ }
-    }
-    void loadAgents();
-    const agentTimer = window.setInterval(() => {
-      if (!document.hidden) void loadAgents();
-    }, 30_000);
-
     return () => {
       active = false;
-      controller.abort();
-      window.clearInterval(agentTimer);
     };
   }, []);
 
@@ -512,19 +564,19 @@ export default function DashboardClient({
       value: summary.cameras,
       description:
         summary.cameras === 0
-          ? "No cameras configured yet"
-          : "Registered camera streams",
+          ? "No CCTV cameras configured yet"
+          : "CCTV monitoring cameras",
       icon: Camera,
       color:
         "bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-300",
     },
     {
-      title: "Online agents",
-      value: onlineAgents ?? 0,
+      title: "Workstations online",
+      value: summary.onlineAgents,
       description:
-        onlineAgents === null ? "Checking worker status" : onlineAgents === 0
-          ? "Recognition worker not linked"
-          : "Reporting local workers",
+        summary.onlineAgents === 0
+          ? "No VisionTime workstation online"
+          : "Reporting VisionTime branch workstations",
       icon: Activity,
       color:
         "bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300",
@@ -537,7 +589,7 @@ export default function DashboardClient({
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         onNavigate={(href) => router.push(href)}
-        onlineAgents={onlineAgents ?? 0}
+        onlineAgents={summary.onlineAgents}
       />
 
       <div className="lg:pl-72">
@@ -649,15 +701,15 @@ export default function DashboardClient({
               <div>
                 <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-cyan-200">
                   <Zap className="size-3.5" />
-                  Local development workspace
+                  VisionTime Agent v3
                 </div>
                 <h1 className="mt-5 max-w-3xl text-3xl font-semibold tracking-[-0.045em] sm:text-4xl lg:text-5xl">
-                  {organization.name} is ready for workforce setup.
+                  {organization.name} is ready for branch operations.
                 </h1>
                 <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-300 sm:text-base">
-                  Your company boundary and Owner permissions are active.
-                  Employee, camera, attendance, and payroll modules will activate
-                  as each phase is built.
+                  Each branch workstation reports its edge status, USB
+                  attendance recognition, employee sync, and CCTV monitoring
+                  health automatically.
                 </p>
               </div>
 
@@ -696,11 +748,13 @@ export default function DashboardClient({
               <MetricCard
                 key={metric.title}
                 {...metric}
-                loading={metric.title === "Online agents" ? onlineAgents === null : loading}
+                loading={loading}
                 index={index}
               />
             ))}
           </section>
+
+          <AgentHealthPanel agents={summary.agentHealth} />
 
           <section className="mt-6 grid gap-6 xl:grid-cols-[1.4fr_1fr]">
             <Surface className="overflow-hidden">
@@ -732,7 +786,7 @@ export default function DashboardClient({
                   <p className="mt-2 text-sm leading-6 text-slate-500 dark:text-slate-400">
                     {summary.attendanceToday === 0
                       ? "This area will populate after employees are enrolled and the local recognition worker starts sending accepted events."
-                      : "Detailed event rows will become available when the Attendance module is implemented in Phase 4."}
+                      : "Open Attendance for the detailed, branch-filtered event records."}
                   </p>
                 </div>
               </div>
@@ -764,18 +818,18 @@ export default function DashboardClient({
                   },
                   {
                     title: "Responsive UI foundation",
-                    detail: "Dashboard shell and themes",
+                    detail: "Branch, attendance, camera, and health pages",
                     done: true,
                   },
                   {
                     title: "Authentication",
-                    detail: "Next Phase 1 milestone",
-                    done: false,
+                    detail: "Secure VisionTime account sessions",
+                    done: true,
                   },
                   {
                     title: "Local recognition worker",
-                    detail: "Camera integration in Phase 5",
-                    done: false,
+                    detail: summary.onlineAgents > 0 ? "USB attendance and cloud health reporting" : "Install a VisionTime Agent at a branch",
+                    done: summary.onlineAgents > 0,
                   },
                 ].map((item) => (
                   <div
