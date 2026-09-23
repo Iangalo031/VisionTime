@@ -85,25 +85,11 @@ export async function POST(request: Request) {
     await client.query("BEGIN");
     for (const camera of cameras) {
       const previewUrl = tunnelBase ? `${tunnelBase}/${camera.streamKey}/index.m3u8` : null;
-      const update = await client.query(
-        `UPDATE cameras
-            SET branch_id = $2, name = $5, location = 'Managed by VisionTime Agent', device_model = $6,
-                protocol = 'RTSP', hostname = $7, port = $8, stream_path = $9,
-                preview_url = $10, recognition_enabled = false, attendance_enabled = false,
-                attendance_mode = 'MONITOR', status = $11,
-                last_connected_at = CASE WHEN $11 = 'ONLINE' THEN now() ELSE last_connected_at END,
-                last_health_at = now(), last_health_detail = NULLIF($12, ''),
-                last_resolution = $13, last_bitrate_kbps = $14, camera_role = 'CCTV', deleted_at = NULL
-          WHERE company_id = $1 AND edge_agent_id = $3 AND id = $4
-            AND camera_role = 'CCTV'`,
-        [
-          agent.companyId, agent.branchId, agent.id, camera.id, camera.name, camera.deviceModel,
-          camera.hostname, camera.port, `/${camera.streamKey}`, previewUrl, camera.status,
-          camera.healthDetail, camera.resolution, camera.bitrateKbps,
-        ],
-      );
-      if (update.rowCount) continue;
-      await client.query(
+      // A reinstall can preserve a local camera ID while its old Agent row has
+      // already been retired. Upsert by camera ID so the current authenticated
+      // branch workstation reclaims that monitoring record instead of failing
+      // with a duplicate-key error and leaving the website stale.
+      const saved = await client.query(
         `INSERT INTO cameras (
            id, company_id, branch_id, edge_agent_id, name, location, device_model,
            protocol, hostname, port, stream_path, preview_url,
@@ -117,7 +103,34 @@ export async function POST(request: Request) {
            $11, $12, $13, false, false, 'MONITOR', $14,
            CASE WHEN $14 = 'ONLINE' THEN now() ELSE NULL END, now(), NULLIF($15, ''), $16,
            $17, 'CCTV'
-         )`,
+         )
+         ON CONFLICT (id) DO UPDATE
+           SET branch_id = EXCLUDED.branch_id,
+               edge_agent_id = EXCLUDED.edge_agent_id,
+               name = EXCLUDED.name,
+               location = EXCLUDED.location,
+               device_model = EXCLUDED.device_model,
+               protocol = EXCLUDED.protocol,
+               hostname = EXCLUDED.hostname,
+               port = EXCLUDED.port,
+               stream_path = EXCLUDED.stream_path,
+               preview_url = EXCLUDED.preview_url,
+               username_ciphertext = EXCLUDED.username_ciphertext,
+               password_ciphertext = EXCLUDED.password_ciphertext,
+               encryption_key_id = EXCLUDED.encryption_key_id,
+               recognition_enabled = false,
+               attendance_enabled = false,
+               attendance_mode = 'MONITOR',
+               status = EXCLUDED.status,
+               last_connected_at = CASE WHEN EXCLUDED.status = 'ONLINE' THEN now() ELSE cameras.last_connected_at END,
+               last_health_at = now(),
+               last_health_detail = EXCLUDED.last_health_detail,
+               last_resolution = EXCLUDED.last_resolution,
+               last_bitrate_kbps = EXCLUDED.last_bitrate_kbps,
+               camera_role = 'CCTV',
+               deleted_at = NULL
+         WHERE cameras.company_id = EXCLUDED.company_id
+           AND cameras.branch_id = EXCLUDED.branch_id`,
         [
           camera.id, agent.companyId, agent.branchId, agent.id, camera.name, camera.deviceModel,
           camera.hostname, camera.port, `/${camera.streamKey}`, previewUrl,
@@ -125,12 +138,15 @@ export async function POST(request: Request) {
           agentManagedCredentialKeyId, camera.status, camera.healthDetail, camera.resolution, camera.bitrateKbps,
         ],
       );
+      if (!saved.rowCount) {
+        throw new Error("Camera identifier belongs to another branch.");
+      }
     }
     if (replace) {
       const ids = cameras.map((camera) => camera.id);
       await client.query(
         `UPDATE cameras SET status = 'DISABLED', deleted_at = now(), recognition_enabled = false, attendance_enabled = false
-          WHERE company_id = $1 AND edge_agent_id = $3
+          WHERE company_id = $1 AND branch_id = $2 AND edge_agent_id = $3
             AND camera_role = 'CCTV' AND deleted_at IS NULL
             AND NOT (id = ANY($4::uuid[]))`,
         [agent.companyId, agent.branchId, agent.id, ids],
