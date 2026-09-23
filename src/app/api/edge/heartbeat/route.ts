@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { authenticateEdgeAgent } from "@/lib/edge-auth";
 import { pool } from "@/lib/postgres";
-import { consumeRateLimit, rateLimitHeaders } from "@/lib/security";
+import { consumeEdgeAgentRateLimit, rateLimitHeaders } from "@/lib/security";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,8 +9,8 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   const agent = await authenticateEdgeAgent(request);
   if (!agent) return NextResponse.json({ ok: false, message: "Invalid edge-agent token." }, { status: 401 });
-  const rate = await consumeRateLimit({
-    request, companyId: agent.companyId, subject: agent.id,
+  const rate = await consumeEdgeAgentRateLimit({
+    companyId: agent.companyId, agentId: agent.id,
     policy: "edge-heartbeat", limit: 20, windowSeconds: 60,
   });
   if (!rate.allowed) return NextResponse.json(

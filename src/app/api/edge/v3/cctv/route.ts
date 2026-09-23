@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { cameraEncryptionKeyId, encryptCameraSecret } from "@/lib/camera-crypto";
 import { authenticateEdgeAgent } from "@/lib/edge-auth";
 import { pool } from "@/lib/postgres";
-import { consumeRateLimit, rateLimitHeaders } from "@/lib/security";
+import { consumeEdgeAgentRateLimit, rateLimitHeaders } from "@/lib/security";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -54,8 +54,8 @@ function parseCamera(value: unknown): CCTV | null {
 export async function POST(request: Request) {
   const agent = await authenticateEdgeAgent(request);
   if (!agent) return NextResponse.json({ ok: false, message: "Invalid workstation identity." }, { status: 401 });
-  const rate = await consumeRateLimit({
-    request, companyId: agent.companyId, subject: agent.id,
+  const rate = await consumeEdgeAgentRateLimit({
+    companyId: agent.companyId, agentId: agent.id,
     policy: "agent-v3-cctv-sync", limit: 20, windowSeconds: 60,
   });
   if (!rate.allowed) return NextResponse.json(

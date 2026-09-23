@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { pool } from "@/lib/postgres";
 
 export type RateLimitResult = {
@@ -39,6 +39,31 @@ export function requestSecurityContext(request: Request) {
   };
 }
 
+async function consumeRateLimitKey(
+  keyHash: string,
+  limit: number,
+  windowSeconds: number,
+): Promise<RateLimitResult> {
+  const result = await pool.query<{
+    allowed: boolean;
+    remaining: number;
+    retryAfterSeconds: number;
+  }>(
+    `SELECT allowed, remaining,
+            retry_after_seconds AS "retryAfterSeconds"
+     FROM consume_security_rate_limit($1, $2, $3)`,
+    [keyHash, limit, windowSeconds],
+  );
+  const row = result.rows[0];
+  if (!row) throw new Error("Security rate limiter did not return a result.");
+
+  cleanupCounter += 1;
+  if (cleanupCounter % 250 === 0) {
+    void pool.query("SELECT cleanup_security_rate_limits()").catch(() => undefined);
+  }
+  return { ...row, limit };
+}
+
 export async function consumeRateLimit(input: {
   request: Request;
   companyId: string;
@@ -53,24 +78,28 @@ export async function consumeRateLimit(input: {
     input.policy,
     input.subject ?? clientAddress(input.request),
   );
-  const result = await pool.query<{
-    allowed: boolean;
-    remaining: number;
-    retryAfterSeconds: number;
-  }>(
-    `SELECT allowed, remaining,
-            retry_after_seconds AS "retryAfterSeconds"
-     FROM consume_security_rate_limit($1, $2, $3)`,
-    [keyHash, input.limit, input.windowSeconds],
-  );
-  const row = result.rows[0];
-  if (!row) throw new Error("Security rate limiter did not return a result.");
+  return consumeRateLimitKey(keyHash, input.limit, input.windowSeconds);
+}
 
-  cleanupCounter += 1;
-  if (cleanupCounter % 250 === 0) {
-    void pool.query("SELECT cleanup_security_rate_limits()").catch(() => undefined);
-  }
-  return { ...row, limit: input.limit };
+/**
+ * Rate-limit a request that has already passed edge-agent token
+ * authentication.  It deliberately does not depend on SECURITY_HASH_KEY:
+ * a workstation must still be able to report health while a deployment is
+ * completing its browser-session security setup. The agent token is verified
+ * before this function is called, and the database key contains no token or
+ * personal data.
+ */
+export async function consumeEdgeAgentRateLimit(input: {
+  companyId: string;
+  agentId: string;
+  policy: string;
+  limit: number;
+  windowSeconds: number;
+}): Promise<RateLimitResult> {
+  const keyHash = createHash("sha256")
+    .update(["edge-agent-rate-limit", input.companyId, input.agentId, input.policy].join("\u001f"), "utf8")
+    .digest("hex");
+  return consumeRateLimitKey(keyHash, input.limit, input.windowSeconds);
 }
 
 export function rateLimitHeaders(result: RateLimitResult) {
