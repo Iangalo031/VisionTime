@@ -279,7 +279,7 @@ function AgentHealthPanel({ agents }: { agents: AgentHealth[] }) {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-black text-slate-950 dark:text-white">{agent.branchName}</p>
-                  <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">{agent.name}</p>
+                  <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">Managed branch workstation</p>
                 </div>
                 <span className={agent.status === "ONLINE" ? "rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-black tracking-[0.12em] text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300" : "rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-black tracking-[0.12em] text-slate-600 dark:bg-white/5 dark:text-slate-300"}>{agent.status}</span>
               </div>
@@ -443,7 +443,7 @@ function Sidebar({
                       : "bg-slate-500"
                   }`}
                 />
-                <span className="text-xs font-bold">Edge agents</span>
+                <span className="text-xs font-bold">Branch workstations</span>
               </div>
               <span className="text-xs font-semibold text-slate-300">
                 {onlineAgents} online
@@ -571,12 +571,12 @@ export default function DashboardClient({
         "bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-300",
     },
     {
-      title: "Online agents",
+      title: "Workstations online",
       value: summary.onlineAgents,
       description:
         summary.onlineAgents === 0
           ? "No VisionTime workstation online"
-          : "Reporting VisionTime Agent v3 workstations",
+          : "Reporting VisionTime branch workstations",
       icon: Activity,
       color:
         "bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300",

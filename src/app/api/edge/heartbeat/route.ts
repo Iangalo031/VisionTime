@@ -28,6 +28,7 @@ export async function POST(request: Request) {
     recognition: typeof rawServices.recognition === "string" ? rawServices.recognition.slice(0, 24) : "UNKNOWN",
     mediaMtx: typeof rawServices.mediaMtx === "string" ? rawServices.mediaMtx.slice(0, 24) : "UNKNOWN",
     usbCamera: typeof rawServices.usbCamera === "string" ? rawServices.usbCamera.slice(0, 24) : "UNKNOWN",
+    cctvCloudSync: typeof rawServices.cctvCloudSync === "string" ? rawServices.cctvCloudSync.slice(0, 24) : "CONNECTING",
     employeesSynced: Number.isFinite(Number(rawServices.employeesSynced)) ? Math.max(0, Math.min(100_000, Math.floor(Number(rawServices.employeesSynced)))) : 0,
     lastAttendance: typeof rawServices.lastAttendance === "string" ? rawServices.lastAttendance.slice(0, 240) : null,
     updatedAt: new Date().toISOString(),

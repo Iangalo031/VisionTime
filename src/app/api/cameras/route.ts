@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { privateResponseCache } from "@/lib/private-response-cache";
 import { pool } from "@/lib/postgres";
-import { getAuthorizationMap, getTenantContext } from "@/lib/tenant";
+import { canAccessBranch, getAuthorizationMap, getTenantContext } from "@/lib/tenant";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,7 +47,7 @@ export async function GET(request: Request) {
         [
           "SELECT c.id::text AS id, c.branch_id::text AS \"branchId\",",
           "b.name AS \"branchName\", b.branch_code AS \"branchCode\",",
-          "ea.name AS \"edgeAgentName\", c.name, c.location,",
+          "c.edge_agent_id::text AS \"edgeAgentId\", ea.name AS \"edgeAgentName\", c.name, c.location,",
           "c.device_model AS \"deviceModel\", c.preview_url AS \"previewUrl\",",
           "c.status, c.last_connected_at::text AS \"lastConnectedAt\",",
           "c.last_health_at::text AS \"lastHealthAt\",",
@@ -65,16 +65,23 @@ export async function GET(request: Request) {
       ),
       pool.query(
         [
-          "SELECT ea.id::text AS id, ea.branch_id::text AS \"branchId\",",
-          "b.name AS \"branchName\", ea.name,",
-          "ea.software_version AS \"softwareVersion\", ea.status,",
-          "ea.last_heartbeat_at::text AS \"lastHeartbeatAt\",",
-          "ea.last_error AS \"lastError\", ea.service_health AS \"serviceHealth\"",
-          "FROM edge_agents ea",
-          "JOIN branches b ON b.company_id = ea.company_id AND b.id = ea.branch_id",
-          "WHERE ea.company_id = $1",
+          "WITH ranked_agents AS (",
+          "SELECT ea.id, ea.branch_id, ea.name, ea.software_version, ea.status,",
+          "ea.last_heartbeat_at, ea.last_error, ea.service_health, ea.created_at, b.name AS branch_name,",
+          "row_number() OVER (PARTITION BY ea.branch_id ORDER BY",
+          "CASE ea.status WHEN 'ONLINE' THEN 0 WHEN 'ERROR' THEN 1 WHEN 'OFFLINE' THEN 2 ELSE 3 END,",
+          "ea.last_heartbeat_at DESC NULLS LAST, ea.provisioned_at DESC NULLS LAST, ea.created_at DESC) AS branch_rank",
+          "FROM edge_agents ea JOIN branches b ON b.company_id = ea.company_id AND b.id = ea.branch_id",
+          "WHERE ea.company_id = $1 AND ea.status <> 'DISABLED'",
           agentScope,
-          "ORDER BY b.name ASC, ea.created_at ASC",
+          ")",
+          "SELECT id::text AS id, branch_id::text AS \"branchId\", branch_name AS \"branchName\", name,",
+          "ea.software_version AS \"softwareVersion\", ea.status,",
+          "last_heartbeat_at::text AS \"lastHeartbeatAt\",",
+          "last_error AS \"lastError\", service_health AS \"serviceHealth\",",
+          "(branch_rank = 1) AS \"isCurrent\"",
+          "FROM ranked_agents ea",
+          "ORDER BY \"branchName\" ASC, \"isCurrent\" DESC, created_at DESC",
         ].join(" "),
         agentParameters,
       ),
@@ -93,7 +100,10 @@ export async function GET(request: Request) {
       {
         ok: true,
         cameras: camerasResult.rows,
-        agents: agentsResult.rows,
+        agents: agentsResult.rows.map((agent) => ({
+          ...agent,
+          canRemove: !agent.isCurrent && canAccessBranch(authorization["cameras.manage"], String(agent.branchId || "")),
+        })),
         branches: branchesResult.rows,
         generatedAt: new Date().toISOString(),
       },

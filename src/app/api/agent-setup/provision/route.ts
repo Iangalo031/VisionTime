@@ -55,6 +55,7 @@ export async function POST(request: Request) {
   let branchName = "";
   let existingTunnelId: string | null = null;
   let existingTunnelUrl: string | null = null;
+  let retiredAgentIds: string[] = [];
   try {
     await client.query("BEGIN");
     const branch = await client.query<{ name: string }>(
@@ -162,11 +163,36 @@ export async function POST(request: Request) {
       [tenant.companyId, agentId, stationCameraId],
     );
 
+    // A branch is operated by one VisionTime workstation in v3. Reinstalling
+    // or testing an Agent must not leave additional live tokens, stale health
+    // cards, or old CCTV rows behind. Keep history intact, but retire prior
+    // records and deactivate their cameras before the new token is returned.
+    const retired = await client.query<{ id: string }>(
+      `UPDATE edge_agents
+          SET status = 'DISABLED', service_health = '{}'::jsonb,
+              last_error = 'Replaced by the current branch workstation.'
+        WHERE company_id = $1 AND branch_id = $2 AND id <> $3 AND status <> 'DISABLED'
+        RETURNING id::text AS id`,
+      [tenant.companyId, branchId, agentId],
+    );
+    retiredAgentIds = retired.rows.map((row) => row.id);
+    if (retiredAgentIds.length) {
+      await client.query(
+        `UPDATE cameras
+            SET status = 'DISABLED', deleted_at = now(),
+                recognition_enabled = false, attendance_enabled = false,
+                last_health_detail = 'Replaced with the current branch workstation.'
+          WHERE company_id = $1 AND edge_agent_id = ANY($2::uuid[]) AND deleted_at IS NULL`,
+        [tenant.companyId, retiredAgentIds],
+      );
+    }
+
     await client.query(
       `INSERT INTO audit_logs (company_id, actor_user_id, action, entity_type, entity_id, metadata)
        VALUES ($1, $2, 'edge_agent.provisioned', 'edge_agent', $3,
-         jsonb_build_object('branchId', $4::text, 'installationId', $5::text, 'version', $6::text))`,
-      [tenant.companyId, tenant.userId, agentId, branchId, installationId, softwareVersion],
+         jsonb_build_object('branchId', $4::text, 'installationId', $5::text, 'version', $6::text,
+                            'retiredAgentCount', $7::int))`,
+      [tenant.companyId, tenant.userId, agentId, branchId, installationId, softwareVersion, retiredAgentIds.length],
     );
     await client.query("COMMIT");
   } catch (error) {

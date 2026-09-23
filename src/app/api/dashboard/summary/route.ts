@@ -87,8 +87,15 @@ export async function GET() {
         ) AS "attendanceToday",
         (
           SELECT count(*)::int
-          FROM edge_agents
-          WHERE company_id = $1 AND status = 'ONLINE'
+          FROM (
+            SELECT DISTINCT ON (branch_id) status
+            FROM edge_agents
+            WHERE company_id = $1 AND status <> 'DISABLED'
+            ORDER BY branch_id,
+                     CASE status WHEN 'ONLINE' THEN 0 WHEN 'ERROR' THEN 1 WHEN 'OFFLINE' THEN 2 ELSE 3 END,
+                     last_heartbeat_at DESC NULLS LAST, provisioned_at DESC NULLS LAST, created_at DESC
+          ) current_agents
+          WHERE status = 'ONLINE'
         ) AS "onlineAgents",
         (
           SELECT COALESCE(
@@ -125,7 +132,19 @@ export async function GET() {
           )
           FROM edge_agents ea
           JOIN branches b ON b.company_id = ea.company_id AND b.id = ea.branch_id
-          WHERE ea.company_id = $1
+          WHERE ea.company_id = $1 AND ea.status <> 'DISABLED'
+            AND ea.id = (
+              SELECT latest.id
+              FROM edge_agents latest
+              WHERE latest.company_id = ea.company_id
+                AND latest.branch_id = ea.branch_id
+                AND latest.status <> 'DISABLED'
+              ORDER BY CASE latest.status WHEN 'ONLINE' THEN 0 WHEN 'ERROR' THEN 1 WHEN 'OFFLINE' THEN 2 ELSE 3 END,
+                       latest.last_heartbeat_at DESC NULLS LAST,
+                       latest.provisioned_at DESC NULLS LAST,
+                       latest.created_at DESC
+              LIMIT 1
+            )
         ) AS "agentHealth",
         (
           SELECT count(*)::int

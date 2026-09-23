@@ -11,6 +11,7 @@ import {
   MonitorPlay,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   Video,
   Wifi,
   WifiOff,
@@ -21,6 +22,7 @@ type ServiceHealth = {
   recognition?: string;
   mediaMtx?: string;
   usbCamera?: string;
+  cctvCloudSync?: string;
   employeesSynced?: number;
   lastAttendance?: string | null;
 };
@@ -34,12 +36,15 @@ type Agent = {
   lastHeartbeatAt: string | null;
   lastError: string | null;
   serviceHealth?: ServiceHealth | null;
+  isCurrent: boolean;
+  canRemove: boolean;
 };
 type CameraItem = {
   id: string;
   branchId: string;
   branchName: string;
   branchCode: string;
+  edgeAgentId: string | null;
   edgeAgentName: string | null;
   name: string;
   location: string | null;
@@ -141,7 +146,7 @@ function HlsPreview({ url, name, status }: { url: string | null; name: string; s
         {(state === "idle" || state === "failed" || status !== "ONLINE") && (
           <div className="rounded-xl bg-slate-950/80 px-3 py-2 text-center text-xs font-semibold text-slate-200 backdrop-blur">
             <Video className="mx-auto mb-1 size-4 text-slate-400" />
-            {status === "ONLINE" && !url ? "Secure relay is connecting" : status === "ONLINE" ? "Preparing live preview" : "Camera is offline"}
+            {status === "ONLINE" && !url ? "Live preview setup is not complete" : status === "ONLINE" ? "Preparing live preview" : "Camera is offline"}
           </div>
         )}
       </div>
@@ -152,10 +157,11 @@ function HlsPreview({ url, name, status }: { url: string | null; name: string; s
 
 function ServiceLine({ label, value }: { label: string; value: string | undefined }) {
   const state = value || "WAITING";
+  const displayState = state === "READY" || state === "CONNECTED" ? "ONLINE" : state;
   return (
     <div className="flex items-center justify-between gap-3 text-xs">
       <span className="text-slate-500 dark:text-slate-400">{label}</span>
-      <StatusPill status={state === "READY" ? "ONLINE" : state} />
+      <StatusPill status={displayState} />
     </div>
   );
 }
@@ -165,6 +171,8 @@ export default function CamerasClient({ organization }: { organization: { name: 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [branchId, setBranchId] = useState("");
+  const [removingAgentId, setRemovingAgentId] = useState("");
+  const [removingAllPrevious, setRemovingAllPrevious] = useState(false);
 
   const load = useCallback(async (force = false) => {
     setLoading(true);
@@ -194,15 +202,61 @@ export default function CamerasClient({ organization }: { organization: { name: 
     return () => document.removeEventListener("visibilitychange", refreshWhenVisible);
   }, [load]);
 
-  const cameras = useMemo(
-    () => (data?.cameras ?? []).filter((camera) => !branchId || camera.branchId === branchId),
-    [branchId, data?.cameras],
-  );
   const agents = useMemo(
     () => (data?.agents ?? []).filter((agent) => !branchId || agent.branchId === branchId),
     [branchId, data?.agents],
   );
+  const currentAgents = useMemo(() => agents.filter((agent) => agent.isCurrent), [agents]);
+  const previousAgents = useMemo(() => agents.filter((agent) => !agent.isCurrent), [agents]);
+  const currentAgentIds = useMemo(() => new Set(currentAgents.map((agent) => agent.id)), [currentAgents]);
+  const cameras = useMemo(
+    () => (data?.cameras ?? []).filter(
+      (camera) => (!branchId || camera.branchId === branchId) && (!camera.edgeAgentId || currentAgentIds.has(camera.edgeAgentId)),
+    ),
+    [branchId, currentAgentIds, data?.cameras],
+  );
   const online = cameras.filter((camera) => camera.status === "ONLINE").length;
+  const remotePreviewPending = cameras.some((camera) => camera.status === "ONLINE" && !camera.previewUrl);
+
+  const removePreviousWorkstation = useCallback(async (agent: Agent) => {
+    const confirmed = window.confirm(
+      `Remove the previous setup record “${agent.name}”? Its old CCTV entries will be removed too. The current branch workstation stays connected.`,
+    );
+    if (!confirmed) return;
+    setRemovingAgentId(agent.id);
+    try {
+      const response = await fetch(`/api/edge-agents/${agent.id}`, { method: "DELETE" });
+      const result = await response.json() as { ok?: boolean; message?: string };
+      if (!response.ok || !result.ok) throw new Error(result.message || "Unable to remove the previous workstation.");
+      await load(true);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to remove the previous workstation.");
+    } finally {
+      setRemovingAgentId("");
+    }
+  }, [load]);
+
+  const removeAllPreviousWorkstations = useCallback(async () => {
+    const removable = previousAgents.filter((agent) => agent.canRemove);
+    if (!removable.length) return;
+    const confirmed = window.confirm(
+      `Remove all ${removable.length} previous setup record${removable.length === 1 ? "" : "s"}? Their old CCTV entries will be removed too. Current branch workstations stay connected.`,
+    );
+    if (!confirmed) return;
+    setRemovingAllPrevious(true);
+    try {
+      for (const agent of removable) {
+        const response = await fetch(`/api/edge-agents/${agent.id}`, { method: "DELETE" });
+        const result = await response.json() as { ok?: boolean; message?: string };
+        if (!response.ok || !result.ok) throw new Error(result.message || "Unable to remove a previous workstation.");
+      }
+      await load(true);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to remove the previous workstations.");
+    } finally {
+      setRemovingAllPrevious(false);
+    }
+  }, [load, previousAgents]);
 
   return (
     <div className="min-h-screen bg-[#f6f8fc] text-slate-900 dark:bg-[#070b14] dark:text-slate-100">
@@ -232,7 +286,7 @@ export default function CamerasClient({ organization }: { organization: { name: 
             </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               <div className="rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Cameras online</p><p className="mt-1 text-2xl font-bold">{online}/{cameras.length}</p></div>
-              <div className="rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Agents</p><p className="mt-1 text-2xl font-bold">{agents.filter((agent) => agent.status === "ONLINE").length}/{agents.length}</p></div>
+              <div className="rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Workstations</p><p className="mt-1 text-2xl font-bold">{currentAgents.filter((agent) => agent.status === "ONLINE").length}/{currentAgents.length}</p></div>
               <div className="hidden rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 sm:block"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Mode</p><p className="mt-1 text-sm font-bold text-emerald-300">Monitoring only</p></div>
             </div>
           </div>
@@ -246,17 +300,26 @@ export default function CamerasClient({ organization }: { organization: { name: 
         {error && <section className="mt-5 flex items-center gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300"><CircleAlert className="size-5 shrink-0" />{error}</section>}
 
         <section className="mt-6 grid gap-5 xl:grid-cols-3">
-          {agents.map((agent) => {
+          {currentAgents.map((agent) => {
             const health = agent.serviceHealth ?? {};
             return <article key={agent.id} className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/70">
-              <div className="flex items-start justify-between gap-3"><div><p className="text-[10px] font-black uppercase tracking-[0.16em] text-violet-600 dark:text-violet-300">{agent.branchName}</p><h2 className="mt-1 font-bold">{agent.name}</h2><p className="mt-1 text-xs text-slate-500">{agent.softwareVersion ? "Agent v" + agent.softwareVersion : "VisionTime Agent"}</p></div><StatusPill status={agent.status} /></div>
-              <div className="mt-5 space-y-2.5 border-t border-slate-100 pt-4 dark:border-white/10"><ServiceLine label="Recognition" value={health.recognition} /><ServiceLine label="MediaMTX" value={health.mediaMtx} /><ServiceLine label="USB Camera" value={health.usbCamera} /></div>
+              <div className="flex items-start justify-between gap-3"><div><p className="text-[10px] font-black uppercase tracking-[0.16em] text-violet-600 dark:text-violet-300">{agent.branchName}</p><h2 className="mt-1 font-bold">Branch workstation</h2><p className="mt-1 text-xs text-slate-500">{agent.softwareVersion ? "Agent v" + agent.softwareVersion : "VisionTime Agent"}</p></div><StatusPill status={agent.status} /></div>
+              <div className="mt-5 space-y-2.5 border-t border-slate-100 pt-4 dark:border-white/10"><ServiceLine label="Recognition" value={health.recognition} /><ServiceLine label="MediaMTX" value={health.mediaMtx} /><ServiceLine label="USB Camera" value={health.usbCamera} /><ServiceLine label="CCTV sync" value={health.cctvCloudSync} /></div>
               <div className="mt-4 rounded-2xl bg-slate-50 px-3 py-2.5 text-xs dark:bg-white/5"><span className="font-bold">{health.employeesSynced ?? 0}</span><span className="text-slate-500"> employees synced</span>{health.lastAttendance ? <p className="mt-1 truncate text-slate-500">{health.lastAttendance}</p> : null}</div>
               {agent.lastError ? <p className="mt-3 text-xs text-rose-600 dark:text-rose-300">{agent.lastError}</p> : <p className="mt-3 text-[11px] text-slate-400">Heartbeat: {formatTime(agent.lastHeartbeatAt)}</p>}
             </article>;
           })}
-          {!loading && !agents.length && <article className="rounded-3xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500 dark:border-white/15">Install VisionTime Agent, sign in, and select a branch to connect it here.</article>}
+          {!loading && !currentAgents.length && <article className="rounded-3xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500 dark:border-white/15">Install VisionTime Agent, sign in, and select a branch to connect it here.</article>}
         </section>
+
+        {previousAgents.length > 0 && <section className="mt-6 rounded-3xl border border-amber-200 bg-amber-50/70 p-5 dark:border-amber-400/20 dark:bg-amber-400/5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><h2 className="font-bold">Previous setup records</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">These are old test or reinstall records. They are not needed for the current branch workstation.</p></div><div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-amber-100 px-3 py-1 text-[10px] font-black uppercase tracking-[0.14em] text-amber-800 dark:bg-amber-400/10 dark:text-amber-200">{previousAgents.length} to review</span>{previousAgents.some((agent) => agent.canRemove) && <button type="button" disabled={removingAllPrevious} onClick={() => void removeAllPreviousWorkstations()} className="inline-flex h-9 items-center justify-center gap-2 rounded-xl border border-rose-200 bg-white px-3 text-xs font-bold text-rose-700 transition hover:bg-rose-50 disabled:cursor-wait disabled:opacity-60 dark:border-rose-400/20 dark:bg-slate-950/40 dark:text-rose-200 dark:hover:bg-rose-500/10"><Trash2 className="size-3.5" />{removingAllPrevious ? "Removing…" : "Remove all"}</button>}</div></div>
+          <div className="mt-4 grid gap-3 lg:grid-cols-2">
+            {previousAgents.map((agent) => <div key={agent.id} className="flex flex-col gap-3 rounded-2xl border border-amber-200/80 bg-white p-4 dark:border-amber-400/15 dark:bg-slate-950/40 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><p className="truncate text-sm font-bold">{agent.branchName} · Previous workstation</p><p className="mt-1 text-xs text-slate-500">{agent.softwareVersion ? "Agent v" + agent.softwareVersion : "Older workstation"} · {formatTime(agent.lastHeartbeatAt)}</p></div>{agent.canRemove && <button type="button" disabled={removingAgentId === agent.id} onClick={() => void removePreviousWorkstation(agent)} className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-rose-600 px-3 text-xs font-bold text-white transition hover:bg-rose-700 disabled:cursor-wait disabled:opacity-60"><Trash2 className="size-4" />{removingAgentId === agent.id ? "Removing…" : "Remove"}</button>}</div>)}
+          </div>
+        </section>}
+
+        {remotePreviewPending && <section className="mt-6 flex items-start gap-3 rounded-3xl border border-blue-200 bg-blue-50/70 p-5 text-sm text-blue-900 dark:border-blue-400/20 dark:bg-blue-400/5 dark:text-blue-100"><CircleAlert className="mt-0.5 size-5 shrink-0 text-blue-600 dark:text-blue-300" /><div><p className="font-bold">The CCTV is online locally, but secure website viewing is not activated yet.</p><p className="mt-1 leading-6 text-blue-800/80 dark:text-blue-100/75">The VisionTime administrator needs to connect the one-time secure relay domain. Attendance and local CCTV monitoring continue normally.</p></div></section>}
 
         <section className="mt-6">
           <div className="mb-4 flex items-end justify-between gap-4"><div><h2 className="text-xl font-bold tracking-[-0.02em]">Live cameras</h2><p className="mt-1 text-sm text-slate-500">Stream health is reported automatically every 30 seconds.</p></div><span className="hidden items-center gap-2 text-xs text-slate-500 sm:inline-flex"><ShieldCheck className="size-4 text-emerald-500" />No RTSP URLs or camera passwords are shown here.</span></div>

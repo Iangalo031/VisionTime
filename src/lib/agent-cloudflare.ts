@@ -83,7 +83,9 @@ export async function provisionAgentTunnel(agentId: string, existingTunnelId?: s
         body: JSON.stringify({
           config: {
             ingress: [
-              { hostname, service: "http://127.0.0.1:8888" },
+              // VisionTime Agent v3 isolates its managed HLS server from
+              // any previous/manual MediaMTX install on the branch PC.
+              { hostname, service: "http://127.0.0.1:18888" },
               { service: "http_status:404" },
             ],
           },
