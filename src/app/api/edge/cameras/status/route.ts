@@ -26,13 +26,18 @@ export async function POST(request: Request) {
       const cameraId = typeof report.id === "string" ? report.id : "";
       const status = typeof report.status === "string" ? report.status.toUpperCase() : "";
       const detail = typeof report.detail === "string" ? report.detail.trim().slice(0, 500) : "";
+      const resolution = typeof report.resolution === "string" && /^\d{2,5}x\d{2,5}$/.test(report.resolution)
+        ? report.resolution : null;
+      const bitrate = Number(report.bitrateKbps);
+      const bitrateKbps = Number.isFinite(bitrate) && bitrate >= 0 && bitrate <= 500_000 ? Math.round(bitrate) : null;
       if (!uuidPattern.test(cameraId) || !statuses.includes(status)) continue;
       const result = await client.query(
         `UPDATE cameras SET status = $5, last_health_detail = NULLIF($6, ''),
-           last_connected_at = CASE WHEN $5 = 'ONLINE' THEN now() ELSE last_connected_at END
+           last_connected_at = CASE WHEN $5 = 'ONLINE' THEN now() ELSE last_connected_at END,
+           last_health_at = now(), last_resolution = $7, last_bitrate_kbps = $8
          WHERE company_id = $1 AND branch_id = $2 AND edge_agent_id = $3
-           AND id = $4 AND deleted_at IS NULL`,
-        [agent.companyId, agent.branchId, agent.id, cameraId, status, detail],
+           AND id = $4 AND camera_role = 'CCTV' AND deleted_at IS NULL`,
+        [agent.companyId, agent.branchId, agent.id, cameraId, status, detail, resolution, bitrateKbps],
       );
       updated += result.rowCount ?? 0;
     }

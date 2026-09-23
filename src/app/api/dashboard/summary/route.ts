@@ -13,8 +13,24 @@ type SummaryCounts = {
   cameras: number;
   attendanceToday: number;
   onlineAgents: number;
+  agentHealth: AgentHealth[];
   tableCount: number;
   permissionCount: number;
+};
+
+type AgentHealth = {
+  id: string;
+  branchId: string;
+  branchName: string;
+  name: string;
+  status: "ONLINE" | "OFFLINE" | "ERROR" | "DISABLED";
+  recognition: string;
+  mediaMtx: string;
+  usbCamera: string;
+  employeesSynced: number;
+  cctvTotal: number;
+  cctvOnline: number;
+  lastHeartbeatAt: string | null;
 };
 
 export async function GET() {
@@ -59,7 +75,7 @@ export async function GET() {
         (
           SELECT count(*)::int
           FROM cameras
-          WHERE company_id = $1 AND deleted_at IS NULL
+          WHERE company_id = $1 AND deleted_at IS NULL AND camera_role = 'CCTV'
         ) AS "cameras",
         (
           SELECT count(DISTINCT employee_id)::int
@@ -74,6 +90,43 @@ export async function GET() {
           FROM edge_agents
           WHERE company_id = $1 AND status = 'ONLINE'
         ) AS "onlineAgents",
+        (
+          SELECT COALESCE(
+            jsonb_agg(
+              jsonb_build_object(
+                'id', ea.id::text,
+                'branchId', ea.branch_id::text,
+                'branchName', b.name,
+                'name', ea.name,
+                'status', ea.status,
+                'recognition', COALESCE(ea.service_health ->> 'recognition', 'OFFLINE'),
+                'mediaMtx', COALESCE(ea.service_health ->> 'mediaMtx', 'OFFLINE'),
+                'usbCamera', COALESCE(ea.service_health ->> 'usbCamera', 'OFFLINE'),
+                'employeesSynced', CASE
+                  WHEN COALESCE(ea.service_health ->> 'employeesSynced', '') ~ '^[0-9]+$'
+                    THEN (ea.service_health ->> 'employeesSynced')::int
+                  ELSE 0
+                END,
+                'cctvTotal', (
+                  SELECT count(*)::int FROM cameras c
+                  WHERE c.company_id = ea.company_id AND c.edge_agent_id = ea.id
+                    AND c.camera_role = 'CCTV' AND c.deleted_at IS NULL
+                ),
+                'cctvOnline', (
+                  SELECT count(*)::int FROM cameras c
+                  WHERE c.company_id = ea.company_id AND c.edge_agent_id = ea.id
+                    AND c.camera_role = 'CCTV' AND c.deleted_at IS NULL AND c.status = 'ONLINE'
+                ),
+                'lastHeartbeatAt', ea.last_heartbeat_at::text
+              )
+              ORDER BY b.name, ea.created_at
+            ),
+            '[]'::jsonb
+          )
+          FROM edge_agents ea
+          JOIN branches b ON b.company_id = ea.company_id AND b.id = ea.branch_id
+          WHERE ea.company_id = $1
+        ) AS "agentHealth",
         (
           SELECT count(*)::int
           FROM information_schema.tables
@@ -92,6 +145,7 @@ export async function GET() {
           cameras: counts.cameras,
           attendanceToday: counts.attendanceToday,
           onlineAgents: counts.onlineAgents,
+          agentHealth: counts.agentHealth,
           // getTenantContext() has already verified an active company.
           companies: 1,
         },

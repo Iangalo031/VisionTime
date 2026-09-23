@@ -87,10 +87,12 @@ export async function POST(request: Request) {
                   c.recognition_threshold::float8 AS threshold,
                   c.recognition_cooldown_seconds AS "cooldownSeconds",
                   e.branch_id::text AS "branchId"
-           FROM cameras c
-           JOIN employees e ON e.company_id = c.company_id AND e.branch_id = c.branch_id
-           WHERE c.company_id = $1 AND c.branch_id = $2 AND c.edge_agent_id = $3
-             AND c.id = $4 AND e.id = $5 AND c.recognition_enabled AND c.attendance_enabled
+           FROM edge_agents ea
+           JOIN cameras c ON c.company_id = ea.company_id AND c.id = ea.attendance_station_camera_id
+           JOIN employees e ON e.company_id = ea.company_id AND e.branch_id = ea.branch_id
+           WHERE ea.company_id = $1 AND ea.branch_id = $2 AND ea.id = $3
+             AND c.id = $4 AND c.camera_role = 'ATTENDANCE_STATION'
+             AND e.id = $5 AND c.recognition_enabled AND c.attendance_enabled
              AND c.status <> 'DISABLED' AND c.deleted_at IS NULL
              AND e.recognition_enabled AND e.deleted_at IS NULL
              AND e.employment_status IN ('PROBATIONARY','REGULAR')
@@ -98,7 +100,7 @@ export async function POST(request: Request) {
                SELECT 1 FROM face_embeddings fe WHERE fe.company_id = e.company_id
                  AND fe.employee_id = e.id AND fe.status = 'ACTIVE' AND fe.deleted_at IS NULL
              )
-           FOR UPDATE OF c, e`,
+           FOR UPDATE OF ea, c, e`,
           [agent.companyId, agent.branchId, agent.id, detection.cameraId, detection.employeeId],
         );
         const subject = subjectResult.rows[0];

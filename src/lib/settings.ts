@@ -137,12 +137,11 @@ function uuid(value: unknown, label: string) {
 export type ParsedSettingsUpdate =
   | { section: "company"; values: { name: string; address: string; contactEmail: string; contactPhone: string; timezone: string; currency: string } }
   | { section: "attendance"; values: typeof defaultAttendanceSettings }
-  | { section: "recognition"; values: typeof defaultRecognitionSettings & { applyToCameras: boolean } }
+  | { section: "recognition"; values: typeof defaultRecognitionSettings & { applyToAttendanceStations: boolean } }
   | { section: "payroll"; values: typeof defaultPayrollSettings }
   | { section: "notifications"; values: typeof defaultNotificationSettings }
   | { section: "retention"; values: typeof defaultRetentionSettings }
   | { section: "branch"; values: { id: string; branchCode: string; name: string; address: string; contactPhone: string; timezone: string; status: "ACTIVE" | "INACTIVE" } }
-  | { section: "camera"; values: { id: string; recognitionThreshold: number; cooldownSeconds: number; attendanceMode: "ENTRY" | "EXIT" | "BOTH" | "MONITOR"; recognitionEnabled: boolean; attendanceEnabled: boolean } }
   | { section: "role"; values: { id: string; permissionCodes: string[] } };
 
 export function parseSettingsUpdate(value: unknown): ParsedSettingsUpdate {
@@ -187,7 +186,7 @@ export function parseSettingsUpdate(value: unknown): ParsedSettingsUpdate {
     cooldownSeconds: integer(values.cooldownSeconds, "Recognition cooldown", 15, 3600),
     minimumWorkMinutes: integer(values.minimumWorkMinutes, "Minimum work duration", 0, 720),
     livenessMode: "TEMPORAL_CONFIRMATION_ONLY",
-    applyToCameras: booleanValue(values.applyToCameras),
+    applyToAttendanceStations: booleanValue(values.applyToAttendanceStations),
   }};
 
   if (section === "payroll") return { section, values: {
@@ -225,15 +224,6 @@ export function parseSettingsUpdate(value: unknown): ParsedSettingsUpdate {
     contactPhone: optionalText(values.contactPhone, "Branch phone", 40),
     timezone: validTimezone(values.timezone),
     status: oneOf(values.status, "Branch status", ["ACTIVE", "INACTIVE"] as const),
-  }};
-
-  if (section === "camera") return { section, values: {
-    id: uuid(values.id, "Camera"),
-    recognitionThreshold: numberValue(values.recognitionThreshold, "Recognition threshold", 0.2, 0.95),
-    cooldownSeconds: integer(values.cooldownSeconds, "Camera cooldown", 15, 3600),
-    attendanceMode: oneOf(values.attendanceMode, "Attendance mode", ["ENTRY", "EXIT", "BOTH", "MONITOR"] as const),
-    recognitionEnabled: booleanValue(values.recognitionEnabled),
-    attendanceEnabled: booleanValue(values.attendanceEnabled),
   }};
 
   if (section === "role") {

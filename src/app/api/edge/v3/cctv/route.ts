@@ -1,0 +1,146 @@
+import { NextResponse } from "next/server";
+import { cameraEncryptionKeyId, encryptCameraSecret } from "@/lib/camera-crypto";
+import { authenticateEdgeAgent } from "@/lib/edge-auth";
+import { pool } from "@/lib/postgres";
+import { consumeRateLimit, rateLimitHeaders } from "@/lib/security";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const hostPattern = /^[A-Za-z0-9.-]+$/;
+const streamKeyPattern = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const statuses = new Set(["ONLINE", "OFFLINE", "CONNECTING", "ERROR"]);
+
+type CCTV = {
+  id: string;
+  name: string;
+  hostname: string;
+  port: number;
+  streamKey: string;
+  deviceModel: string;
+  status: string;
+  resolution: string | null;
+  bitrateKbps: number | null;
+  healthDetail: string;
+};
+
+function parseCamera(value: unknown): CCTV | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  const id = typeof raw.id === "string" ? raw.id : "";
+  const name = typeof raw.name === "string" ? raw.name.trim().slice(0, 120) : "";
+  const hostname = typeof raw.hostname === "string" ? raw.hostname.trim().slice(0, 253) : "";
+  const port = Number(raw.port);
+  const streamKey = typeof raw.streamKey === "string" ? raw.streamKey.trim().toLowerCase() : "";
+  const deviceModel = typeof raw.deviceModel === "string" ? raw.deviceModel.trim().slice(0, 120) : "IP Camera";
+  const status = typeof raw.status === "string" ? raw.status.toUpperCase() : "CONNECTING";
+  const resolution = typeof raw.resolution === "string" && /^\d{2,5}x\d{2,5}$/.test(raw.resolution)
+    ? raw.resolution
+    : null;
+  const bitrate = Number(raw.bitrateKbps);
+  const healthDetail = typeof raw.healthDetail === "string" ? raw.healthDetail.trim().slice(0, 500) : "";
+  if (!uuidPattern.test(id) || name.length < 2 || !hostPattern.test(hostname) || hostname.includes("..") ||
+      !Number.isInteger(port) || port < 1 || port > 65535 || !streamKeyPattern.test(streamKey) || !statuses.has(status)) {
+    return null;
+  }
+  return {
+    id, name, hostname, port, streamKey, deviceModel: deviceModel || "IP Camera", status,
+    resolution, bitrateKbps: Number.isFinite(bitrate) && bitrate >= 0 && bitrate <= 500_000 ? Math.round(bitrate) : null,
+    healthDetail,
+  };
+}
+
+export async function POST(request: Request) {
+  const agent = await authenticateEdgeAgent(request);
+  if (!agent) return NextResponse.json({ ok: false, message: "Invalid workstation identity." }, { status: 401 });
+  const rate = await consumeRateLimit({
+    request, companyId: agent.companyId, subject: agent.id,
+    policy: "agent-v3-cctv-sync", limit: 20, windowSeconds: 60,
+  });
+  if (!rate.allowed) return NextResponse.json(
+    { ok: false, message: "CCTV synchronization rate limit reached." },
+    { status: 429, headers: rateLimitHeaders(rate) },
+  );
+  let body: Record<string, unknown>;
+  try { body = await request.json() as Record<string, unknown>; } catch {
+    return NextResponse.json({ ok: false, message: "Invalid CCTV synchronization request." }, { status: 400 });
+  }
+  const cameras = (Array.isArray(body.cameras) ? body.cameras : []).slice(0, 100)
+    .map(parseCamera).filter((camera): camera is CCTV => Boolean(camera));
+  const replace = body.replace === true;
+  const agentRow = await pool.query<{ tunnelPublicUrl: string | null }>(
+    `SELECT tunnel_public_url AS "tunnelPublicUrl" FROM edge_agents
+      WHERE id = $1 AND company_id = $2 AND branch_id = $3`,
+    [agent.id, agent.companyId, agent.branchId],
+  );
+  const tunnelBase = agentRow.rows[0]?.tunnelPublicUrl?.replace(/\/$/, "") ?? null;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    for (const camera of cameras) {
+      const previewUrl = tunnelBase ? `${tunnelBase}/${camera.streamKey}/index.m3u8` : null;
+      const update = await client.query(
+        `UPDATE cameras
+            SET branch_id = $2, name = $5, location = 'Managed by VisionTime Agent', device_model = $6,
+                protocol = 'RTSP', hostname = $7, port = $8, stream_path = $9,
+                preview_url = $10, recognition_enabled = false, attendance_enabled = false,
+                attendance_mode = 'MONITOR', status = $11,
+                last_connected_at = CASE WHEN $11 = 'ONLINE' THEN now() ELSE last_connected_at END,
+                last_health_at = now(), last_health_detail = NULLIF($12, ''),
+                last_resolution = $13, last_bitrate_kbps = $14, camera_role = 'CCTV', deleted_at = NULL
+          WHERE company_id = $1 AND edge_agent_id = $3 AND id = $4
+            AND camera_role = 'CCTV'`,
+        [
+          agent.companyId, agent.branchId, agent.id, camera.id, camera.name, camera.deviceModel,
+          camera.hostname, camera.port, `/${camera.streamKey}`, previewUrl, camera.status,
+          camera.healthDetail, camera.resolution, camera.bitrateKbps,
+        ],
+      );
+      if (update.rowCount) continue;
+      await client.query(
+        `INSERT INTO cameras (
+           id, company_id, branch_id, edge_agent_id, name, location, device_model,
+           protocol, hostname, port, stream_path, preview_url,
+           username_ciphertext, password_ciphertext, encryption_key_id,
+           recognition_enabled, attendance_enabled, attendance_mode, status,
+           last_connected_at, last_health_at, last_health_detail, last_resolution,
+           last_bitrate_kbps, camera_role
+         ) VALUES (
+           $1::uuid, $2, $3, $4, $5, 'Managed by VisionTime Agent', $6,
+           'RTSP', $7, $8, $9, $10,
+           $11, $12, $13, false, false, 'MONITOR', $14,
+           CASE WHEN $14 = 'ONLINE' THEN now() ELSE NULL END, now(), NULLIF($15, ''), $16,
+           $17, 'CCTV'
+         )`,
+        [
+          camera.id, agent.companyId, agent.branchId, agent.id, camera.name, camera.deviceModel,
+          camera.hostname, camera.port, `/${camera.streamKey}`, previewUrl,
+          encryptCameraSecret("managed-by-agent"), encryptCameraSecret("not-a-camera-password"),
+          cameraEncryptionKeyId(), camera.status, camera.healthDetail, camera.resolution, camera.bitrateKbps,
+        ],
+      );
+    }
+    if (replace) {
+      const ids = cameras.map((camera) => camera.id);
+      await client.query(
+        `UPDATE cameras SET status = 'DISABLED', deleted_at = now(), recognition_enabled = false, attendance_enabled = false
+          WHERE company_id = $1 AND edge_agent_id = $3
+            AND camera_role = 'CCTV' AND deleted_at IS NULL
+            AND NOT (id = ANY($4::uuid[]))`,
+        [agent.companyId, agent.branchId, agent.id, ids],
+      );
+    }
+    await client.query("COMMIT");
+    return NextResponse.json(
+      { ok: true, cameras: cameras.length, publicPreview: Boolean(tunnelBase) },
+      { headers: rateLimitHeaders(rate) },
+    );
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    console.error("CCTV v3 sync failed:", error instanceof Error ? error.message : "Unknown error");
+    return NextResponse.json({ ok: false, message: "Unable to synchronize CCTV monitoring." }, { status: 500 });
+  } finally {
+    client.release();
+  }
+}

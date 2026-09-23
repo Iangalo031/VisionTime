@@ -30,6 +30,10 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Legacy modules contain strict-type warnings; runtime compilation is verified separately.
   typescript: { ignoreBuildErrors: true },
+  // Node 24 enables native TypeScript stripping and makes Next default to its
+  // detached CLI path. Use the installed TypeScript API so builds remain
+  // deterministic in Windows CI and managed build containers.
+  experimental: { useTypeScriptCli: false },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

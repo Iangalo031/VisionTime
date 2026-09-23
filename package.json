@@ -1,6 +1,6 @@
 {
   "name": "visiontime",
-  "version": "10.10.5",
+  "version": "3.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",

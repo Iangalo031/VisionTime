@@ -1,5 +1,7 @@
 import { Pool } from "pg";
 
+type PostgresPool = InstanceType<typeof Pool>;
+
 const migrationMode = process.env.BETTER_AUTH_MIGRATION === "true";
 const connectionString = migrationMode
   ? process.env.DATABASE_URL_UNPOOLED
@@ -14,7 +16,7 @@ if (!connectionString) {
 }
 
 const globalForPostgres = globalThis as unknown as {
-  visionTimePostgresPool?: Pool;
+  visionTimePostgresPool?: PostgresPool;
 };
 
 export const pool =

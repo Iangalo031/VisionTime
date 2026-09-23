@@ -8,6 +8,7 @@ import {
   type FormEvent,
 } from "react";
 import Link from "next/link";
+import AttendanceStationStatus, { type AttendanceStation } from "./attendance-station-status";
 import { AnimatePresence, motion } from "motion/react";
 import {
   AlertCircle,
@@ -103,6 +104,7 @@ type AttendanceResponse = {
   date: string;
   attendance: AttendanceRow[];
   branches: Branch[];
+  stations: AttendanceStation[];
   employees: EmployeeOption[];
   pendingCorrections: Correction[];
   summary: {
@@ -505,7 +507,9 @@ export default function AttendanceClient({
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-[#f6f8fc]/90 backdrop-blur-xl dark:border-white/10 dark:bg-[#070b14]/85"><div className="mx-auto flex h-20 max-w-[1500px] items-center gap-3 px-4 sm:px-6 lg:px-8"><Link href="/dashboard" className="grid size-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 dark:border-white/10 dark:bg-white/5"><ArrowLeft className="size-5" /></Link><div className="grid size-11 place-items-center rounded-2xl bg-blue-600 text-white shadow-lg shadow-blue-600/20"><Clock3 className="size-5" /></div><div className="min-w-0 flex-1"><p className="font-black tracking-[-0.025em]">Attendance</p><p className="truncate text-xs text-slate-500">{organization.name}</p></div>{data?.capabilities.edit && <button onClick={() => openEvent()} disabled={!data.employees.length} className="inline-flex h-11 items-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-bold text-white disabled:opacity-40"><Plus className="size-4.5" /><span className="hidden sm:inline">Record event</span></button>}</div></header>
 
       <div className="mx-auto max-w-[1500px] px-4 py-7 sm:px-6 lg:px-8 lg:py-9">
-        <section className="relative overflow-hidden rounded-[2rem] bg-slate-950 p-6 text-white shadow-[0_30px_80px_-38px_rgba(15,23,42,0.75)] sm:p-8"><div className="absolute -right-24 -top-28 size-80 rounded-full bg-blue-600/30 blur-3xl" /><div className="relative flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-xs font-bold uppercase tracking-[0.18em] text-cyan-300">Phase 4 · Attendance operations</p><h1 className="mt-3 text-3xl font-semibold tracking-[-0.045em] sm:text-4xl">Daily attendance, clearly accounted for.</h1><p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">Manual events now; recognition events will use the same secured event pipeline in the camera-worker phase.</p></div><div className="rounded-2xl border border-white/10 bg-white/[0.06] px-5 py-4"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Overtime</p><p className="mt-1 text-2xl font-semibold">{duration(summary.overtimeMinutes)}</p></div></div></section>
+        <section className="relative overflow-hidden rounded-[2rem] bg-slate-950 p-6 text-white shadow-[0_30px_80px_-38px_rgba(15,23,42,0.75)] sm:p-8"><div className="absolute -right-24 -top-28 size-80 rounded-full bg-blue-600/30 blur-3xl" /><div className="relative flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-xs font-bold uppercase tracking-[0.18em] text-cyan-300">VisionTime Agent v3 · USB attendance</p><h1 className="mt-3 text-3xl font-semibold tracking-[-0.045em] sm:text-4xl">Daily attendance, clearly accounted for.</h1><p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">Attendance uses the selected USB webcam only. CCTV streams stay separate for monitoring and never become an attendance fallback.</p></div><div className="rounded-2xl border border-white/10 bg-white/[0.06] px-5 py-4"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Overtime</p><p className="mt-1 text-2xl font-semibold">{duration(summary.overtimeMinutes)}</p></div></div></section>
+
+        <AttendanceStationStatus stations={data?.stations ?? []} loading={loading} timezone={organization.timezone} />
 
         <section className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{cards.map(([label, value, Icon, style]) => <div key={label} className="rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-white/10 dark:bg-slate-900/70"><div className="flex items-center gap-3"><div className={`grid size-10 place-items-center rounded-xl ${style}`}><Icon className="size-4.5" /></div><div><p className="text-xs text-slate-500">{label}</p><p className="text-2xl font-semibold">{value}</p></div></div></div>)}</section>
 

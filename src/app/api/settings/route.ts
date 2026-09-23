@@ -56,7 +56,7 @@ export async function GET(request: Request) {
       { status: 429, headers: rateLimitHeaders(rate) },
     );
 
-    const [companyResult, scheduleResult, branchesResult, camerasResult, rolesResult, permissionsResult, emailSettings] = await Promise.all([
+    const [companyResult, scheduleResult, branchesResult, rolesResult, permissionsResult, emailSettings] = await Promise.all([
       pool.query<CompanyRow>(
         `SELECT name, address, contact_email AS "contactEmail", contact_phone AS "contactPhone",
                 timezone, currency, attendance_settings AS attendance,
@@ -77,16 +77,6 @@ export async function GET(request: Request) {
         `SELECT id::text AS id, branch_code AS "branchCode", name, address,
                 contact_phone AS "contactPhone", timezone, status
          FROM branches WHERE company_id = $1 AND deleted_at IS NULL ORDER BY name`,
-        [tenant.companyId],
-      ),
-      pool.query(
-        `SELECT c.id::text AS id, c.name, c.branch_id::text AS "branchId", b.name AS "branchName",
-                c.recognition_threshold::float8 AS "recognitionThreshold",
-                c.recognition_cooldown_seconds AS "cooldownSeconds",
-                c.attendance_mode AS "attendanceMode", c.recognition_enabled AS "recognitionEnabled",
-                c.attendance_enabled AS "attendanceEnabled", c.status
-         FROM cameras c JOIN branches b ON b.company_id = c.company_id AND b.id = c.branch_id
-         WHERE c.company_id = $1 AND c.deleted_at IS NULL ORDER BY b.name, c.name`,
         [tenant.companyId],
       ),
       pool.query(
@@ -135,7 +125,10 @@ export async function GET(request: Request) {
       notifications: mergeObject(defaultNotificationSettings, company.notifications),
       retention: mergeObject(defaultRetentionSettings, company.retention),
       branches: branchesResult.rows,
-      cameras: camerasResult.rows,
+      // v3 deliberately keeps per-camera recognition controls out of the
+      // settings UI. USB attendance stations receive only global policy; CCTV
+      // remains monitoring-only.
+      cameras: [],
       access: { roles: rolesResult.rows, permissions: permissionsResult.rows },
       emailSettings,
       organization: { name: tenant.companyName, timezone: tenant.companyTimezone },
@@ -227,21 +220,21 @@ export async function PATCH(request: Request) {
         );
         metadata = { section: update.section, scheduleId, newlyAssignedEmployees: assigned.rowCount ?? 0 };
       } else if (update.section === "recognition") {
-        const { applyToCameras, ...values } = update.values;
+        const { applyToAttendanceStations, ...values } = update.values;
         await client.query(
           `UPDATE companies SET recognition_settings = recognition_settings || $2::jsonb, updated_at = now() WHERE id = $1`,
           [tenant.companyId, JSON.stringify(values)],
         );
         let cameraCount = 0;
-        if (applyToCameras) {
+        if (applyToAttendanceStations) {
           const cameras = await client.query(
             `UPDATE cameras SET recognition_threshold = $2, recognition_cooldown_seconds = $3, updated_at = now()
-             WHERE company_id = $1 AND deleted_at IS NULL`,
+             WHERE company_id = $1 AND camera_role = 'ATTENDANCE_STATION' AND deleted_at IS NULL`,
             [tenant.companyId, values.acceptThreshold, values.cooldownSeconds],
           );
           cameraCount = cameras.rowCount ?? 0;
         }
-        metadata = { section: update.section, applyToCameras, cameraCount };
+        metadata = { section: update.section, applyToAttendanceStations, stationCount: cameraCount };
       } else if (update.section === "payroll") {
         await client.query(
           `UPDATE companies SET payroll_settings = payroll_settings || $2::jsonb, updated_at = now() WHERE id = $1`,
@@ -270,20 +263,6 @@ export async function PATCH(request: Request) {
         if (!changed.rowCount) throw new SettingsInputError("Branch not found.");
         entityId = values.id; action = "branch.settings_updated";
         metadata = { section: update.section, branchId: values.id, status: values.status, timezone: values.timezone };
-      } else if (update.section === "camera") {
-        const values = update.values;
-        const cameraResult = await client.query<{ branchId: string }>(
-          `UPDATE cameras SET recognition_threshold = $3, recognition_cooldown_seconds = $4,
-                  attendance_mode = $5, recognition_enabled = $6, attendance_enabled = $7, updated_at = now()
-           WHERE company_id = $1 AND id = $2 AND deleted_at IS NULL
-           RETURNING branch_id::text AS "branchId"`,
-          [tenant.companyId, values.id, values.recognitionThreshold, values.cooldownSeconds,
-            values.attendanceMode, values.recognitionEnabled, values.attendanceEnabled],
-        );
-        const camera = cameraResult.rows[0];
-        if (!camera) throw new SettingsInputError("Camera not found.");
-        entityId = values.id; action = "camera.recognition_settings_updated";
-        metadata = { section: update.section, branchId: camera.branchId, threshold: values.recognitionThreshold, cooldownSeconds: values.cooldownSeconds, attendanceMode: values.attendanceMode };
       } else if (update.section === "role") {
         const roleResult = await client.query<{ isSystemRole: boolean; name: string }>(
           `SELECT is_system_role AS "isSystemRole", name FROM roles
@@ -314,7 +293,7 @@ export async function PATCH(request: Request) {
         `INSERT INTO audit_logs (company_id, actor_user_id, action, entity_type, entity_id, request_id, ip_hash, metadata)
          VALUES ($1, $2, $3, $4, $5::uuid, $6, $7, $8::jsonb)`,
         [tenant.companyId, tenant.userId, action,
-          update.section === "branch" ? "branch" : update.section === "camera" ? "camera" : update.section === "role" ? "role" : "company",
+          update.section === "branch" ? "branch" : update.section === "role" ? "role" : "company",
           entityId, trace.requestId, trace.ipHash, JSON.stringify(metadata)],
       );
       await client.query("COMMIT");

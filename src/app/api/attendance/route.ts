@@ -178,6 +178,28 @@ export async function GET(request: Request) {
       rosterParameters,
     );
 
+    const stationParameters: unknown[] = [tenant.companyId];
+    let stationScope = "";
+    if (branchId) {
+      stationParameters.push(branchId);
+      stationScope = "AND ea.branch_id = $2";
+    } else if (!viewScope.companyWide) {
+      stationParameters.push(viewScope.branchIds);
+      stationScope = "AND ea.branch_id = ANY($2::uuid[])";
+    }
+    const stationsResult = await pool.query(
+      `SELECT ea.id::text AS id, ea.branch_id::text AS "branchId", b.name AS "branchName",
+              ea.status, ea.last_heartbeat_at::text AS "lastHeartbeatAt",
+              ea.service_health AS "serviceHealth", ea.last_error AS "lastError",
+              c.last_recognition_at::text AS "lastAttendanceAt"
+         FROM edge_agents ea
+         JOIN branches b ON b.company_id = ea.company_id AND b.id = ea.branch_id
+         LEFT JOIN cameras c ON c.company_id = ea.company_id AND c.id = ea.attendance_station_camera_id
+        WHERE ea.company_id = $1 ${stationScope}
+        ORDER BY b.name ASC, ea.created_at ASC`,
+      stationParameters,
+    );
+
     const editScope = authorization["attendance.edit"];
     const employeeParameters: unknown[] = [tenant.companyId];
     let employeeScopeCondition = "AND false";
@@ -265,6 +287,7 @@ export async function GET(request: Request) {
         date,
         attendance: rows,
         branches: branchesResult.rows,
+        stations: stationsResult.rows,
         employees: employeesResult.rows,
         pendingCorrections: correctionsResult.rows,
         summary: {
