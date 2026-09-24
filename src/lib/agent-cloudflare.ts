@@ -3,8 +3,9 @@
  *
  * Credentials for the tunnel are returned only to the authenticated installer
  * and are never stored in Postgres. The agent protects them with Windows DPAPI.
- * When the Cloudflare environment is not configured, setup still succeeds but
- * remote HLS preview is marked unavailable instead of exposing a LAN address.
+ * When the Cloudflare environment is not configured, setup still succeeds.
+ * The local Agent then starts its own temporary no-domain HLS relay instead
+ * of exposing a LAN address.
  */
 
 type CloudflareResult<T> = {

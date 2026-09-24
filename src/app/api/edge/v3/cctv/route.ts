@@ -10,6 +10,7 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}
 const hostPattern = /^[A-Za-z0-9.-]+$/;
 const streamKeyPattern = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const statuses = new Set(["ONLINE", "OFFLINE", "CONNECTING", "ERROR"]);
+const quickTunnelHostPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com$/i;
 
 // CCTV credentials remain only in the Agent's encrypted Windows vault. The
 // cloud row is monitoring metadata, so use a non-secret legacy-table marker
@@ -29,6 +30,35 @@ type CCTV = {
   bitrateKbps: number | null;
   healthDetail: string;
 };
+
+type PreviewRelay = {
+  mode: "quick";
+  publicBaseUrl: string | null;
+};
+
+function canonicalQuickTunnelBase(value: string): string | null {
+  try {
+    const url = new URL(value);
+    if (
+      url.protocol !== "https:" || url.username || url.password || url.port ||
+      url.pathname !== "/" || url.search || url.hash || !quickTunnelHostPattern.test(url.hostname)
+    ) return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+function parsePreviewRelay(value: unknown): PreviewRelay | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const raw = value as Record<string, unknown>;
+  if (raw.mode !== "quick") return undefined;
+  if (raw.publicBaseUrl === null) return { mode: "quick", publicBaseUrl: null };
+  if (typeof raw.publicBaseUrl !== "string") return undefined;
+  const publicBaseUrl = canonicalQuickTunnelBase(raw.publicBaseUrl.trim());
+  return publicBaseUrl ? { mode: "quick", publicBaseUrl } : undefined;
+}
 
 function parseCamera(value: unknown): CCTV | null {
   if (!value || typeof value !== "object") return null;
@@ -74,15 +104,41 @@ export async function POST(request: Request) {
   const cameras = (Array.isArray(body.cameras) ? body.cameras : []).slice(0, 100)
     .map(parseCamera).filter((camera): camera is CCTV => Boolean(camera));
   const replace = body.replace === true;
-  const agentRow = await pool.query<{ tunnelPublicUrl: string | null }>(
-    `SELECT tunnel_public_url AS "tunnelPublicUrl" FROM edge_agents
-      WHERE id = $1 AND company_id = $2 AND branch_id = $3`,
-    [agent.id, agent.companyId, agent.branchId],
-  );
-  const tunnelBase = agentRow.rows[0]?.tunnelPublicUrl?.replace(/\/$/, "") ?? null;
+  const previewRelay = parsePreviewRelay(body.previewRelay);
+  if (body.previewRelay !== undefined && !previewRelay) {
+    return NextResponse.json({ ok: false, message: "Invalid website preview relay." }, { status: 400 });
+  }
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    const agentRow = await client.query<{ tunnelPublicUrl: string | null }>(
+      `SELECT tunnel_public_url AS "tunnelPublicUrl" FROM edge_agents
+        WHERE id = $1 AND company_id = $2 AND branch_id = $3
+        FOR UPDATE`,
+      [agent.id, agent.companyId, agent.branchId],
+    );
+    if (!agentRow.rowCount) throw new Error("Workstation record is unavailable.");
+    let tunnelBase = agentRow.rows[0].tunnelPublicUrl?.replace(/\/$/, "") ?? null;
+
+    // v3.0.9 Agents have no customer-owned domain requirement. They report a
+    // tightly validated temporary Quick Tunnel URL; use it only for this
+    // authenticated branch workstation. Clearing a Quick URL never removes a
+    // legacy managed hostname from an existing deployment.
+    if (previewRelay?.publicBaseUrl) {
+      tunnelBase = previewRelay.publicBaseUrl;
+      await client.query(
+        `UPDATE edge_agents SET tunnel_public_url = $4
+          WHERE id = $1 AND company_id = $2 AND branch_id = $3`,
+        [agent.id, agent.companyId, agent.branchId, tunnelBase],
+      );
+    } else if (previewRelay && tunnelBase && canonicalQuickTunnelBase(tunnelBase)) {
+      await client.query(
+        `UPDATE edge_agents SET tunnel_public_url = NULL
+          WHERE id = $1 AND company_id = $2 AND branch_id = $3`,
+        [agent.id, agent.companyId, agent.branchId],
+      );
+      tunnelBase = null;
+    }
     for (const camera of cameras) {
       const previewUrl = tunnelBase ? `${tunnelBase}/${camera.streamKey}/index.m3u8` : null;
       // A reinstall can preserve a local camera ID while its old Agent row has

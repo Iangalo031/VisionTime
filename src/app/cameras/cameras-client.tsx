@@ -23,6 +23,7 @@ type ServiceHealth = {
   mediaMtx?: string;
   usbCamera?: string;
   cctvCloudSync?: string;
+  websitePreview?: string;
   employeesSynced?: number;
   lastAttendance?: string | null;
 };
@@ -146,7 +147,7 @@ function HlsPreview({ url, name, status }: { url: string | null; name: string; s
         {(state === "idle" || state === "failed" || status !== "ONLINE") && (
           <div className="rounded-xl bg-slate-950/80 px-3 py-2 text-center text-xs font-semibold text-slate-200 backdrop-blur">
             <Video className="mx-auto mb-1 size-4 text-slate-400" />
-            {status === "ONLINE" && !url ? "Live preview setup is not complete" : status === "ONLINE" ? "Preparing live preview" : "Camera is offline"}
+            {status === "ONLINE" && !url ? "Preparing website preview" : status === "ONLINE" ? "Preparing live preview" : "Camera is offline"}
           </div>
         )}
       </div>
@@ -174,8 +175,8 @@ export default function CamerasClient({ organization }: { organization: { name: 
   const [removingAgentId, setRemovingAgentId] = useState("");
   const [removingAllPrevious, setRemovingAllPrevious] = useState(false);
 
-  const load = useCallback(async (force = false) => {
-    setLoading(true);
+  const load = useCallback(async (force = false, quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const response = await fetch("/api/cameras", {
         cache: force ? "no-store" : "default",
@@ -189,7 +190,7 @@ export default function CamerasClient({ organization }: { organization: { name: 
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to load camera monitoring.");
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, []);
 
@@ -198,8 +199,14 @@ export default function CamerasClient({ organization }: { organization: { name: 
     const refreshWhenVisible = () => {
       if (document.visibilityState === "visible") void load();
     };
+    const refreshTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load(true, true);
+    }, 30_000);
     document.addEventListener("visibilitychange", refreshWhenVisible);
-    return () => document.removeEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      window.clearInterval(refreshTimer);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
   }, [load]);
 
   const agents = useMemo(
@@ -304,7 +311,7 @@ export default function CamerasClient({ organization }: { organization: { name: 
             const health = agent.serviceHealth ?? {};
             return <article key={agent.id} className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/70">
               <div className="flex items-start justify-between gap-3"><div><p className="text-[10px] font-black uppercase tracking-[0.16em] text-violet-600 dark:text-violet-300">{agent.branchName}</p><h2 className="mt-1 font-bold">Branch workstation</h2><p className="mt-1 text-xs text-slate-500">{agent.softwareVersion ? "Agent v" + agent.softwareVersion : "VisionTime Agent"}</p></div><StatusPill status={agent.status} /></div>
-              <div className="mt-5 space-y-2.5 border-t border-slate-100 pt-4 dark:border-white/10"><ServiceLine label="Recognition" value={health.recognition} /><ServiceLine label="MediaMTX" value={health.mediaMtx} /><ServiceLine label="USB Camera" value={health.usbCamera} /><ServiceLine label="CCTV sync" value={health.cctvCloudSync} /></div>
+              <div className="mt-5 space-y-2.5 border-t border-slate-100 pt-4 dark:border-white/10"><ServiceLine label="Recognition" value={health.recognition} /><ServiceLine label="MediaMTX" value={health.mediaMtx} /><ServiceLine label="USB Camera" value={health.usbCamera} /><ServiceLine label="CCTV sync" value={health.cctvCloudSync} /><ServiceLine label="Website preview" value={health.websitePreview} /></div>
               <div className="mt-4 rounded-2xl bg-slate-50 px-3 py-2.5 text-xs dark:bg-white/5"><span className="font-bold">{health.employeesSynced ?? 0}</span><span className="text-slate-500"> employees synced</span>{health.lastAttendance ? <p className="mt-1 truncate text-slate-500">{health.lastAttendance}</p> : null}</div>
               {agent.lastError ? <p className="mt-3 text-xs text-rose-600 dark:text-rose-300">{agent.lastError}</p> : <p className="mt-3 text-[11px] text-slate-400">Heartbeat: {formatTime(agent.lastHeartbeatAt)}</p>}
             </article>;
@@ -319,7 +326,7 @@ export default function CamerasClient({ organization }: { organization: { name: 
           </div>
         </section>}
 
-        {remotePreviewPending && <section className="mt-6 flex items-start gap-3 rounded-3xl border border-blue-200 bg-blue-50/70 p-5 text-sm text-blue-900 dark:border-blue-400/20 dark:bg-blue-400/5 dark:text-blue-100"><CircleAlert className="mt-0.5 size-5 shrink-0 text-blue-600 dark:text-blue-300" /><div><p className="font-bold">The CCTV is online locally, but secure website viewing is not activated yet.</p><p className="mt-1 leading-6 text-blue-800/80 dark:text-blue-100/75">The VisionTime administrator needs to connect the one-time secure relay domain. Attendance and local CCTV monitoring continue normally.</p></div></section>}
+        {remotePreviewPending && <section className="mt-6 flex items-start gap-3 rounded-3xl border border-blue-200 bg-blue-50/70 p-5 text-sm text-blue-900 dark:border-blue-400/20 dark:bg-blue-400/5 dark:text-blue-100"><CircleAlert className="mt-0.5 size-5 shrink-0 text-blue-600 dark:text-blue-300" /><div><p className="font-bold">VisionTime is preparing this CCTV’s website preview automatically.</p><p className="mt-1 leading-6 text-blue-800/80 dark:text-blue-100/75">This normally finishes shortly after the local Agent starts or restarts. Attendance and local CCTV monitoring continue normally.</p></div></section>}
 
         <section className="mt-6">
           <div className="mb-4 flex items-end justify-between gap-4"><div><h2 className="text-xl font-bold tracking-[-0.02em]">Live cameras</h2><p className="mt-1 text-sm text-slate-500">Stream health is reported automatically every 30 seconds.</p></div><span className="hidden items-center gap-2 text-xs text-slate-500 sm:inline-flex"><ShieldCheck className="size-4 text-emerald-500" />No RTSP URLs or camera passwords are shown here.</span></div>
