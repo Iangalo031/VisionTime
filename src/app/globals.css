@@ -39,7 +39,7 @@ body {
   isolation: isolate;
   overflow-x: clip;
   background:
-    linear-gradient(124deg, #dce9ff 0%, #edf5ff 33%, #f8f8ff 58%, #e3f4ee 100%);
+    linear-gradient(124deg, #edf5f7 0%, #f8faf9 42%, #f2f6f7 100%);
 }
 
 .dark .apple-glass-page {
@@ -64,9 +64,9 @@ body {
   top: clamp(-25rem, -28vw, -10rem);
   right: clamp(-28rem, -22vw, -8rem);
   background:
-    radial-gradient(circle at 38% 46%, rgba(79, 132, 255, 0.9) 0 14%, rgba(99, 102, 241, 0.68) 30%, rgba(181, 166, 255, 0.38) 51%, transparent 72%),
-    radial-gradient(circle at 70% 62%, rgba(74, 222, 185, 0.64), transparent 54%);
-  opacity: 0.84;
+    radial-gradient(circle at 38% 46%, rgba(96, 165, 250, 0.56) 0 14%, rgba(125, 211, 252, 0.35) 35%, rgba(224, 242, 254, 0.2) 54%, transparent 73%),
+    radial-gradient(circle at 70% 62%, rgba(110, 231, 183, 0.34), transparent 55%);
+  opacity: 0.66;
   transform: rotate(-20deg);
 }
 
@@ -74,9 +74,9 @@ body {
   bottom: clamp(-28rem, -31vw, -13rem);
   left: clamp(-26rem, -18vw, -7rem);
   background:
-    radial-gradient(circle at 57% 38%, rgba(52, 211, 153, 0.7) 0 16%, rgba(45, 212, 191, 0.54) 34%, rgba(125, 211, 252, 0.42) 51%, transparent 72%),
-    radial-gradient(circle at 34% 69%, rgba(192, 132, 252, 0.6), transparent 55%);
-  opacity: 0.72;
+    radial-gradient(circle at 57% 38%, rgba(45, 212, 191, 0.46) 0 16%, rgba(94, 234, 212, 0.28) 35%, rgba(186, 230, 253, 0.22) 53%, transparent 73%),
+    radial-gradient(circle at 34% 69%, rgba(134, 239, 172, 0.28), transparent 55%);
+  opacity: 0.56;
   transform: rotate(17deg);
 }
 
@@ -103,9 +103,9 @@ body {
 .apple-glass {
   border: 1px solid rgba(255, 255, 255, 0.84);
   background:
-    linear-gradient(128deg, rgba(255, 255, 255, 0.74), rgba(255, 255, 255, 0.46) 48%, rgba(255, 255, 255, 0.62));
+    linear-gradient(128deg, rgba(255, 255, 255, 0.84), rgba(255, 255, 255, 0.62) 48%, rgba(255, 255, 255, 0.76));
   box-shadow:
-    0 22px 48px -34px rgba(30, 64, 175, 0.42),
+    0 22px 48px -34px rgba(15, 23, 42, 0.28),
     0 3px 12px -9px rgba(15, 23, 42, 0.16),
     inset 0 1px 0 rgba(255, 255, 255, 0.88),
     inset 0 -1px 0 rgba(148, 163, 184, 0.13);
@@ -123,9 +123,9 @@ body {
 
 .apple-glass-subtle {
   border: 1px solid rgba(255, 255, 255, 0.72);
-  background: rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.46);
   box-shadow:
-    0 8px 20px -18px rgba(30, 64, 175, 0.25),
+    0 8px 20px -18px rgba(15, 23, 42, 0.2),
     inset 0 1px 0 rgba(255, 255, 255, 0.78);
   -webkit-backdrop-filter: blur(20px) saturate(1.26);
   backdrop-filter: blur(20px) saturate(1.26);
@@ -139,9 +139,9 @@ body {
 
 .apple-glass-nav {
   border-color: rgba(255, 255, 255, 0.84);
-  background: linear-gradient(110deg, rgba(255, 255, 255, 0.62), rgba(250, 252, 255, 0.36));
+  background: linear-gradient(110deg, rgba(255, 255, 255, 0.76), rgba(248, 252, 251, 0.52));
   box-shadow:
-    0 15px 32px -28px rgba(30, 64, 175, 0.42),
+    0 15px 32px -28px rgba(15, 23, 42, 0.26),
     inset 0 1px 0 rgba(255, 255, 255, 0.88);
   -webkit-backdrop-filter: blur(28px) saturate(1.42);
   backdrop-filter: blur(28px) saturate(1.42);
@@ -154,9 +154,9 @@ body {
 
 .apple-glass-sidebar {
   border-color: rgba(255, 255, 255, 0.84);
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.66), rgba(243, 248, 255, 0.34));
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.75), rgba(241, 249, 247, 0.46));
   box-shadow:
-    18px 0 42px -38px rgba(30, 64, 175, 0.42),
+    18px 0 42px -38px rgba(15, 23, 42, 0.28),
     inset 0 1px 0 rgba(255, 255, 255, 0.84);
   -webkit-backdrop-filter: blur(28px) saturate(1.42);
   backdrop-filter: blur(28px) saturate(1.42);
@@ -170,9 +170,9 @@ body {
 .apple-glass-control,
 .apple-glass-input {
   border: 1px solid rgba(255, 255, 255, 0.76);
-  background: rgba(255, 255, 255, 0.44);
+  background: rgba(255, 255, 255, 0.58);
   box-shadow:
-    0 10px 22px -18px rgba(30, 64, 175, 0.3),
+    0 10px 22px -18px rgba(15, 23, 42, 0.22),
     inset 0 1px 0 rgba(255, 255, 255, 0.84);
   -webkit-backdrop-filter: blur(20px) saturate(1.3);
   backdrop-filter: blur(20px) saturate(1.3);
@@ -190,9 +190,9 @@ body {
 }
 
 .apple-glass-control:hover {
-  border-color: rgba(96, 165, 250, 0.48);
+  border-color: rgba(20, 184, 166, 0.46);
   box-shadow:
-    0 13px 26px -20px rgba(37, 99, 235, 0.42),
+    0 13px 26px -20px rgba(13, 148, 136, 0.28),
     inset 0 1px 0 rgba(255, 255, 255, 0.78);
 }
 
@@ -216,7 +216,7 @@ body {
 }
 
 .apple-glass-row:hover {
-  background: rgba(255, 255, 255, 0.38);
+  background: rgba(240, 253, 250, 0.48);
 }
 
 .dark .apple-glass-row:hover {
@@ -225,9 +225,9 @@ body {
 
 .apple-segment {
   border: 1px solid rgba(255, 255, 255, 0.76);
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.42);
   box-shadow:
-    0 10px 22px -20px rgba(30, 64, 175, 0.28),
+    0 10px 22px -20px rgba(15, 23, 42, 0.2),
     inset 0 1px 0 rgba(255, 255, 255, 0.72);
   -webkit-backdrop-filter: blur(20px) saturate(1.25);
   backdrop-filter: blur(20px) saturate(1.25);
@@ -239,9 +239,9 @@ body {
 }
 
 .apple-segment-active {
-  background: linear-gradient(132deg, rgba(255, 255, 255, 0.88), rgba(255, 255, 255, 0.56));
+  background: linear-gradient(132deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.68));
   box-shadow:
-    0 7px 16px -11px rgba(30, 64, 175, 0.36),
+    0 7px 16px -11px rgba(15, 23, 42, 0.24),
     inset 0 1px 0 rgba(255, 255, 255, 0.94);
 }
 

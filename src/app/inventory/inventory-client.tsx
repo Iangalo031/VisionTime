@@ -6,7 +6,7 @@ import {
   AlertTriangle, ArrowLeft, Boxes, Check, Download, FileUp, History, LoaderCircle,
   PackageCheck, Plus, RefreshCw, ScanBarcode, Search,
   ShoppingCart, Upload, UserRoundCheck, Copy, X, ChevronLeft,
-  ChevronRight, MoreHorizontal, CircleAlert,
+  ChevronRight, ChevronDown, MoreHorizontal, CircleAlert, ListFilter,
 } from "lucide-react";
 import { inventoryCsvHeader } from "@/lib/inventory";
 import BranchBroadcastControl from "./branch-broadcast-control";
@@ -82,6 +82,7 @@ export default function InventoryClient({ organization }: { organization: { name
   const [selectedBranchId, setSelectedBranchId] = useState("");
   const [tab, setTab] = useState<Tab>("items");
   const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState<Notice>(null);
@@ -194,10 +195,28 @@ export default function InventoryClient({ organization }: { organization: { name
     const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `${order.orderNumber}.csv`; link.click(); URL.revokeObjectURL(url);
   }
 
+  const categoryOptions = useMemo(() => {
+    const categories = new Set<string>();
+    (data?.categories ?? []).forEach((category) => {
+      const name = category.name.trim();
+      if (name) categories.add(name);
+    });
+    (data?.items ?? []).forEach((item) => {
+      const name = item.category?.trim();
+      if (name) categories.add(name);
+    });
+    return [...categories].sort((left, right) => left.localeCompare(right, "en-PH"));
+  }, [data?.categories, data?.items]);
+  const hasUncategorizedItems = useMemo(() => (data?.items ?? []).some((item) => !item.category?.trim()), [data?.items]);
   const filteredItems = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    return (data?.items ?? []).filter((item) => !needle || [item.name, item.sku, item.barcode ?? "", item.category ?? ""].some((value) => value.toLowerCase().includes(needle)));
-  }, [data?.items, search]);
+    return (data?.items ?? []).filter((item) => {
+      const matchesCategory = !categoryFilter
+        || (categoryFilter === "__uncategorized__" ? !item.category?.trim() : item.category === categoryFilter);
+      const matchesSearch = !needle || [item.name, item.sku, item.barcode ?? "", item.category ?? ""].some((value) => value.toLowerCase().includes(needle));
+      return matchesCategory && matchesSearch;
+    });
+  }, [categoryFilter, data?.items, search]);
   const itemPageCount = Math.max(1, Math.ceil(filteredItems.length / ITEMS_PER_PAGE));
   const visibleItems = useMemo(() => {
     const start = (Math.min(itemPage, itemPageCount) - 1) * ITEMS_PER_PAGE;
@@ -207,7 +226,7 @@ export default function InventoryClient({ organization }: { organization: { name
   const currentBranch = data?.branches.find((branch) => branch.id === selectedBranchId);
   const currency = data?.organization.currency ?? organization.currency;
 
-  useEffect(() => { setItemPage(1); }, [search, selectedBranchId]);
+  useEffect(() => { setItemPage(1); }, [categoryFilter, search, selectedBranchId]);
 
   return <div className="apple-glass-page min-h-screen text-slate-900 dark:text-slate-100">
     <header className="apple-glass-nav sticky top-0 z-30 border-b">
@@ -254,8 +273,9 @@ export default function InventoryClient({ organization }: { organization: { name
       {data?.branches.length ? <>
         {tab === "items" && <Surface className="mt-4 overflow-hidden">
           <div className="flex flex-col gap-3 border-b border-slate-200/90 px-4 py-4 sm:px-5 lg:flex-row lg:items-center dark:border-white/10">
-            <div className="min-w-0 flex-1"><h2 className="font-black tracking-[-.02em]">Item catalog</h2><p className="mt-1 text-xs text-slate-500">{filteredItems.length.toLocaleString("en-PH")} items · quantities stay separate for {currentBranch?.name ?? "this branch"}.</p></div>
+            <div className="min-w-0 flex-1"><h2 className="font-black tracking-[-.02em]">Item catalog</h2><p className="mt-1 text-xs text-slate-500">{filteredItems.length.toLocaleString("en-PH")} {categoryFilter ? "matching" : "items"} · quantities stay separate for {currentBranch?.name ?? "this branch"}.</p></div>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <label className="relative block"><span className="sr-only">Filter inventory by category</span><ListFilter className="pointer-events-none absolute left-3 top-3 size-4 text-slate-400" /><select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className="apple-glass-control h-10 w-full appearance-none rounded-xl pl-9 pr-8 text-xs font-bold text-slate-700 outline-none focus:border-emerald-400 dark:text-slate-200 sm:w-44"><option value="">All categories</option>{categoryOptions.map((category) => <option key={category} value={category}>{category}</option>)}{hasUncategorizedItems && <option value="__uncategorized__">Uncategorized</option>}</select><ChevronDown className="pointer-events-none absolute right-3 top-3 size-4 text-slate-400" /></label>
               <label className="relative block"><span className="sr-only">Search inventory</span><Search className="absolute left-3 top-3 size-4 text-slate-400" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name, SKU, barcode…" className="apple-glass-input h-10 w-full rounded-xl pl-9 pr-3 text-xs outline-none focus:border-emerald-400 sm:w-64" /></label>
               <button onClick={downloadCsv} className="apple-glass-control apple-press inline-flex h-10 items-center justify-center gap-2 rounded-xl px-3 text-xs font-black text-slate-700 hover:text-emerald-700 dark:text-slate-200"><Download className="size-4" />CSV</button>
               {data.capabilities.manageCatalog && <button onClick={() => setItemModal("new")} className="apple-press inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-black text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-500"><Plus className="size-4" />New item</button>}
