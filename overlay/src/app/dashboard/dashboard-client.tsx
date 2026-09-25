@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState, type ElementType, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ElementType, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import {
   Activity,
-  Bell,
+  AlertTriangle,
   Boxes,
   Building2,
   CalendarDays,
@@ -16,14 +16,14 @@ import {
   ChevronRight,
   CircleDollarSign,
   Clock3,
-  Database,
   FileBarChart,
   LayoutDashboard,
   Leaf,
-  LockKeyhole,
   LogOut,
   Menu,
   Moon,
+  MoreHorizontal,
+  RefreshCw,
   ScanFace,
   Settings,
   ShieldCheck,
@@ -32,7 +32,6 @@ import {
   Users,
   Video,
   X,
-  Zap,
 } from "lucide-react";
 
 type AuthenticatedUser = {
@@ -54,6 +53,7 @@ type DashboardData = {
     cameras: number;
     attendanceToday: number;
     onlineAgents: number;
+    agentHealth: AgentHealth[];
     companies: number;
   };
   database: {
@@ -62,6 +62,21 @@ type DashboardData = {
     permissionCount: number;
   };
   generatedAt: string;
+};
+
+type AgentHealth = {
+  id: string;
+  branchId: string;
+  branchName: string;
+  name: string;
+  status: "ONLINE" | "OFFLINE" | "ERROR" | "DISABLED";
+  recognition: string;
+  mediaMtx: string;
+  usbCamera: string;
+  employeesSynced: number;
+  cctvTotal: number;
+  cctvOnline: number;
+  lastHeartbeatAt: string | null;
 };
 
 type NavigationItem = {
@@ -146,13 +161,23 @@ const navigation: NavigationItem[] = [
     active: true,
     href: "/inventory",
   },
-  {
-    label: "Audit Logs",
-    icon: ShieldCheck,
-    phase: "Ready",
-    active: true,
-    href: "/audit-logs",
-  },
+];
+
+const primaryNavigationLabels = new Set([
+  "Overview",
+  "Employees",
+  "Attendance",
+  "Cameras",
+  "Inventory",
+]);
+
+const moreNavigation = navigation.filter(
+  (item) => !primaryNavigationLabels.has(item.label),
+);
+
+const administrationNavigation = [
+  { label: "Settings", icon: Settings, href: "/settings" },
+  { label: "Audit & Security", icon: ShieldCheck, href: "/audit-logs" },
 ];
 
 const emptyDashboard: DashboardData["summary"] = {
@@ -160,76 +185,307 @@ const emptyDashboard: DashboardData["summary"] = {
   cameras: 0,
   attendanceToday: 0,
   onlineAgents: 0,
+  agentHealth: [],
   companies: 0,
 };
 
 function Surface({
   children,
   className = "",
+  id,
 }: {
   children: ReactNode;
   className?: string;
+  id?: string;
 }) {
   return (
     <div
-      className={`rounded-3xl border border-slate-200/80 bg-white shadow-[0_18px_55px_-40px_rgba(15,23,42,0.45)] dark:border-white/10 dark:bg-slate-900/70 ${className}`}
+      id={id}
+      className={`apple-glass rounded-[22px] ${className}`}
     >
       {children}
     </div>
   );
 }
 
-function MetricCard({
-  title,
-  value,
-  description,
-  icon: Icon,
-  color,
-  loading,
-  index,
-}: {
+type DashboardMetric = {
   title: string;
   value: number;
   description: string;
   icon: ElementType;
   color: string;
+  onClick: () => void;
+};
+
+function MetricStrip({
+  metrics,
+  loading,
+}: {
+  metrics: DashboardMetric[];
   loading: boolean;
-  index: number;
 }) {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.38, delay: index * 0.06 }}
-    >
-      <Surface className="h-full p-5">
-        <div className="flex items-start justify-between gap-4">
-          <div
-            className={`grid size-11 place-items-center rounded-2xl ${color}`}
+    <Surface className="mt-4 overflow-hidden">
+      <div className="grid divide-y divide-white/70 sm:grid-cols-2 sm:divide-x sm:divide-y-0 xl:grid-cols-4 dark:divide-white/[.07]">
+        {metrics.map(({ title, value, description, icon: Icon, color, onClick }) => (
+          <button
+            key={title}
+            type="button"
+            onClick={onClick}
+            className="apple-press group flex min-h-[94px] items-center gap-3 px-4 py-3.5 text-left transition hover:bg-white/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-white/[.035] sm:px-5"
           >
-            <Icon className="size-5" aria-hidden="true" />
+            <div className={`grid size-9 shrink-0 place-items-center rounded-xl ${color}`}>
+              <Icon className="size-4.5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[10px] font-black uppercase tracking-[.12em] text-slate-400 dark:text-slate-500">
+                {title}
+              </p>
+              {loading ? (
+                <div className="mt-2 h-6 w-14 animate-pulse rounded-lg bg-slate-100 dark:bg-white/5" />
+              ) : (
+                <p className="mt-0.5 text-2xl font-black tracking-[-.045em] text-slate-950 dark:text-white">
+                  {value.toLocaleString("en-PH")}
+                </p>
+              )}
+              <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                {description}
+              </p>
+            </div>
+          </button>
+        ))}
+      </div>
+    </Surface>
+  );
+}
+
+function heartbeatLabel(value: string | null) {
+  if (!value) return "No heartbeat";
+  return new Intl.DateTimeFormat("en-PH", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
+}
+
+function AgentStatus({ label, value }: { label: string; value: string }) {
+  const online = value === "ONLINE";
+  return (
+    <div className="apple-glass-subtle flex items-center justify-between gap-2 rounded-xl px-3 py-2">
+      <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">{label}</span>
+      <span className={online ? "text-[10px] font-black tracking-[0.12em] text-emerald-600 dark:text-emerald-300" : "text-[10px] font-black tracking-[0.12em] text-slate-500 dark:text-slate-400"}>{value}</span>
+    </div>
+  );
+}
+
+type HealthFilter = "all" | "attention";
+
+function SignalPill({
+  label,
+  value,
+  online,
+}: {
+  label: string;
+  value: string;
+  online?: boolean;
+}) {
+  return (
+    <span className="apple-glass-subtle inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold text-slate-500 dark:text-slate-400">
+      <span
+        className={`size-1.5 rounded-full ${
+          online === undefined
+            ? "bg-slate-400"
+            : online
+              ? "bg-emerald-500"
+              : "bg-amber-500"
+        }`}
+      />
+      <span className="text-slate-500 dark:text-slate-400">{label}</span>
+      <span className="text-slate-800 dark:text-slate-100">{value}</span>
+    </span>
+  );
+}
+
+function AgentHealthPanel({
+  agents,
+  filter,
+  onFilterChange,
+}: {
+  agents: AgentHealth[];
+  filter: HealthFilter;
+  onFilterChange: (filter: HealthFilter) => void;
+}) {
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const attentionAgents = agents.filter(
+    (agent) =>
+      agent.status !== "ONLINE" || agent.cctvOnline < agent.cctvTotal,
+  );
+  const visibleAgents = filter === "attention" ? attentionAgents : agents;
+
+  return (
+    <Surface id="branch-health" className="mt-4 overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-4 py-3.5 sm:px-5 dark:border-white/10">
+        <div>
+          <p className="text-[10px] font-black uppercase tracking-[.14em] text-blue-600 dark:text-cyan-300">
+            Live branch signals
+          </p>
+          <h2 className="mt-0.5 font-black tracking-[-0.02em] text-slate-950 dark:text-white">
+            Workstation health
+          </h2>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="apple-segment flex rounded-lg p-0.5">
+            <button
+              type="button"
+              onClick={() => onFilterChange("all")}
+              className={`apple-press h-7 rounded-md px-2.5 text-[10px] font-black uppercase tracking-wide transition ${
+                filter === "all"
+                  ? "apple-segment-active text-slate-900 dark:text-white"
+                  : "text-slate-500 dark:text-slate-400"
+              }`}
+            >
+              All ({agents.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => onFilterChange("attention")}
+              className={`apple-press h-7 rounded-md px-2.5 text-[10px] font-black uppercase tracking-wide transition ${
+                filter === "attention"
+                  ? "bg-amber-400 text-slate-950 shadow-sm"
+                  : "text-slate-500 dark:text-slate-400"
+              }`}
+            >
+              Attention ({attentionAgents.length})
+            </button>
           </div>
-          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500 dark:bg-white/5 dark:text-slate-400">
-            Live
+          <span className="apple-glass-subtle hidden rounded-full px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-700 md:inline dark:text-emerald-300">
+            {agents.filter((agent) => agent.status === "ONLINE").length}/
+            {agents.length} online
           </span>
         </div>
-        <div className="mt-7">
-          <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-            {title}
-          </p>
-          {loading ? (
-            <div className="mt-2 h-10 w-20 animate-pulse rounded-xl bg-slate-100 dark:bg-white/5" />
-          ) : (
-            <p className="mt-1 text-4xl font-semibold tracking-[-0.045em] text-slate-950 dark:text-white">
-              {value.toLocaleString("en-PH")}
-            </p>
-          )}
-          <p className="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
-            {description}
-          </p>
+      </div>
+      {visibleAgents.length ? (
+        <div className="divide-y divide-slate-100 dark:divide-white/[.06]">
+          {visibleAgents.map((agent) => {
+            const expanded = expandedId === agent.id;
+            const cctvLabel = agent.cctvTotal
+              ? `${agent.cctvOnline}/${agent.cctvTotal} online`
+              : "No cameras";
+
+            return (
+              <div key={agent.id}>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedId((current) =>
+                      current === agent.id ? null : agent.id,
+                    )
+                  }
+                  className={`apple-press flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-white/45 sm:px-5 dark:hover:bg-white/[.035] ${
+                    expanded ? "bg-blue-50/45 dark:bg-blue-400/[.04]" : ""
+                  }`}
+                >
+                  <span
+                    className={`relative size-2.5 shrink-0 rounded-full ${
+                      agent.status === "ONLINE"
+                        ? "status-pulse bg-emerald-500 text-emerald-500"
+                        : "bg-amber-500"
+                    }`}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-black text-slate-950 dark:text-white">
+                      {agent.branchName}
+                    </p>
+                    <p className="mt-0.5 text-[10px] font-bold uppercase tracking-[.1em] text-slate-400">
+                      {agent.status === "ONLINE"
+                        ? "Workstation reporting"
+                        : `${agent.status} workstation`}
+                    </p>
+                  </div>
+                  <div className="hidden items-center gap-1.5 xl:flex">
+                    <SignalPill
+                      label="Recognition"
+                      value={agent.recognition}
+                      online={agent.recognition === "ONLINE"}
+                    />
+                    <SignalPill
+                      label="USB"
+                      value={agent.usbCamera}
+                      online={agent.usbCamera === "ONLINE"}
+                    />
+                    <SignalPill
+                      label="CCTV"
+                      value={cctvLabel}
+                      online={
+                        agent.cctvTotal
+                          ? agent.cctvOnline === agent.cctvTotal
+                          : undefined
+                      }
+                    />
+                  </div>
+                  <div className="hidden min-w-28 text-right 2xl:block">
+                    <p className="text-[9px] font-black uppercase tracking-[.1em] text-slate-400">
+                      Heartbeat
+                    </p>
+                    <p className="mt-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      {heartbeatLabel(agent.lastHeartbeatAt)}
+                    </p>
+                  </div>
+                  <ChevronRight
+                    className={`size-4 shrink-0 text-slate-400 transition ${
+                      expanded ? "rotate-90 text-blue-600" : ""
+                    }`}
+                  />
+                </button>
+                {expanded && (
+                  <div className="border-t border-white/65 bg-white/20 px-4 py-3 sm:px-5 dark:border-white/[.05] dark:bg-white/[.02]">
+                    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                      <AgentStatus label="Recognition" value={agent.recognition} />
+                      <AgentStatus label="USB attendance" value={agent.usbCamera} />
+                      <div className="apple-glass-subtle rounded-xl px-3 py-2">
+                        <p className="text-[10px] font-bold uppercase tracking-[.12em] text-slate-500 dark:text-slate-400">
+                          CCTV monitoring
+                        </p>
+                        <p className="mt-1 text-xs font-black text-slate-900 dark:text-white">
+                          {agent.cctvOnline} of {agent.cctvTotal} online
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                          MediaMTX {agent.mediaMtx}
+                        </p>
+                      </div>
+                      <div className="apple-glass-subtle rounded-xl px-3 py-2">
+                        <p className="text-[10px] font-bold uppercase tracking-[.12em] text-slate-500 dark:text-slate-400">
+                          Last verified heartbeat
+                        </p>
+                        <p className="mt-1 text-xs font-black text-slate-900 dark:text-white">
+                          {heartbeatLabel(agent.lastHeartbeatAt)}
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                          {agent.employeesSynced} employees synced
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
-      </Surface>
-    </motion.div>
+      ) : agents.length ? (
+        <div className="p-7 text-center text-sm text-slate-500 dark:text-slate-400">
+          <Check className="mx-auto size-5 text-emerald-500" />
+          <p className="mt-2 font-bold">No branch needs attention right now.</p>
+          <button
+            type="button"
+            onClick={() => onFilterChange("all")}
+            className="mt-2 text-xs font-black text-blue-600 dark:text-cyan-300"
+          >
+            Show all branches
+          </button>
+        </div>
+      ) : (
+        <div className="p-6 text-sm text-slate-500 dark:text-slate-400">
+          No branch workstation has been installed yet. Download VisionTime
+          Agent, sign in, select a branch, and choose its USB webcam.
+        </div>
+      )}
+    </Surface>
   );
 }
 
@@ -244,6 +500,8 @@ function Sidebar({
   onNavigate: (href: string) => void;
   onlineAgents: number;
 }) {
+  const [moreOpen, setMoreOpen] = useState(false);
+
   return (
     <>
       {open && (
@@ -258,18 +516,111 @@ function Sidebar({
         />
       )}
 
+      {moreOpen && (
+        <>
+          <button
+            type="button"
+            aria-label="Close more tools"
+            className="fixed inset-0 z-40 hidden cursor-default lg:block"
+            onClick={() => setMoreOpen(false)}
+          />
+          <motion.div
+            initial={{ opacity: 0, y: -8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.16 }}
+            className="apple-glass fixed left-24 top-20 z-[60] hidden w-[420px] rounded-[22px] p-3 lg:block"
+          >
+            <div className="flex items-center justify-between gap-3 px-2 pb-3">
+              <div>
+                <p className="text-sm font-black text-slate-950 dark:text-white">
+                  More tools
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  Secondary workspaces and administration.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close more tools"
+                onClick={() => setMoreOpen(false)}
+                className="apple-glass-control apple-press grid size-8 place-items-center rounded-lg text-slate-500 dark:text-slate-300"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 border-t border-white/65 pt-2.5 dark:border-white/[.08]">
+              {moreNavigation.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    disabled={!item.active}
+                    title={
+                      item.active ? item.label : `${item.label} — ${item.phase}`
+                    }
+                    onClick={
+                      item.active
+                        ? () => {
+                            setMoreOpen(false);
+                            onClose();
+                            if (item.href && !item.current) onNavigate(item.href);
+                          }
+                        : undefined
+                    }
+                    className={`apple-press flex min-h-16 items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-bold transition ${
+                      item.active
+                        ? "text-slate-700 hover:bg-blue-50 hover:text-blue-700 dark:text-slate-200 dark:hover:bg-blue-400/10 dark:hover:text-cyan-300"
+                        : "cursor-not-allowed text-slate-400 opacity-70 dark:text-slate-500"
+                    }`}
+                  >
+                    <Icon className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    {!item.active && (
+                      <span className="text-[8px] font-black uppercase tracking-wide">
+                        {item.phase}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-1.5 border-t border-white/65 pt-2.5 dark:border-white/[.08]">
+              {administrationNavigation.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onClose();
+                      onNavigate(item.href);
+                    }}
+                    className="apple-press flex min-h-12 items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-700 transition hover:bg-violet-50/70 hover:text-violet-700 dark:text-slate-200 dark:hover:bg-violet-400/10 dark:hover:text-violet-300"
+                  >
+                    <Icon className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </motion.div>
+        </>
+      )}
+
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col overflow-hidden border-r border-slate-200/80 bg-white transition-transform duration-300 dark:border-white/10 dark:bg-[#090e19] lg:translate-x-0 ${
+        className={`apple-glass-sidebar fixed inset-y-0 left-0 z-50 flex w-72 flex-col overflow-hidden border-r transition-transform duration-300 lg:w-20 lg:translate-x-0 ${
           open ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="flex h-20 items-center justify-between border-b border-slate-200/80 px-6 dark:border-white/10">
+        <div className="flex h-16 items-center justify-between border-b border-slate-200/80 px-6 dark:border-white/10 lg:px-4">
           <div className="flex items-center gap-3">
             <div className="relative grid size-11 place-items-center overflow-hidden rounded-2xl bg-gradient-to-br from-blue-600 via-blue-600 to-cyan-400 text-white shadow-lg shadow-blue-500/20">
               <ScanFace className="size-6" aria-hidden="true" />
               <div className="absolute inset-x-2 top-1/2 h-px bg-cyan-100/70" />
             </div>
-            <div>
+            <div className="lg:hidden">
               <p className="text-lg font-black tracking-[-0.04em] text-slate-950 dark:text-white">
                 VisionTime
               </p>
@@ -282,19 +633,20 @@ function Sidebar({
             type="button"
             aria-label="Close menu"
             onClick={onClose}
-            className="grid size-9 place-items-center rounded-xl text-slate-500 hover:bg-slate-100 lg:hidden dark:hover:bg-white/5"
+            className="apple-glass-control apple-press grid size-9 place-items-center rounded-xl text-slate-500 lg:hidden dark:text-slate-300"
           >
             <X className="size-5" />
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-4 py-6" aria-label="Primary">
-          <p className="px-3 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
+        <nav className="flex-1 overflow-y-auto px-4 py-4 lg:px-3" aria-label="Primary">
+          <p className="px-3 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400 lg:hidden">
             Workspace
           </p>
           <div className="mt-3 space-y-1.5">
             {navigation.map((item) => {
               const Icon = item.icon;
+              const isPrimary = primaryNavigationLabels.has(item.label);
               return (
                 <button
                   key={item.label}
@@ -312,36 +664,49 @@ function Sidebar({
                         }
                       : undefined
                   }
-                  className={`group flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-semibold transition ${
+                  className={`group flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-semibold transition lg:justify-center ${
+                    isPrimary ? "lg:flex" : "lg:hidden"
+                  } ${
                     item.current
                       ? "bg-blue-600 text-white shadow-lg shadow-blue-600/20"
                       : item.active
                         ? "text-slate-700 hover:bg-blue-50 hover:text-blue-700 dark:text-slate-200 dark:hover:bg-blue-400/10 dark:hover:text-cyan-300"
-                      : "cursor-not-allowed text-slate-500 opacity-70 dark:text-slate-400"
+                        : "cursor-not-allowed text-slate-500 opacity-70 dark:text-slate-400"
                   }`}
                 >
                   <Icon className="size-5 shrink-0" aria-hidden="true" />
-                  <span className="flex-1">{item.label}</span>
+                  <span className="flex-1 lg:hidden">{item.label}</span>
                   {item.active ? (
-                    <ChevronRight className="size-4" aria-hidden="true" />
+                    <ChevronRight className="size-4 lg:hidden" aria-hidden="true" />
                   ) : (
-                    <span className="text-[9px] font-bold uppercase tracking-wider">
+                    <span className="text-[9px] font-bold uppercase tracking-wider lg:hidden">
                       {item.phase}
                     </span>
                   )}
                 </button>
               );
             })}
+            <button
+              type="button"
+              aria-label="Open more tools"
+              aria-expanded={moreOpen}
+              title="More tools"
+              onClick={() => setMoreOpen((current) => !current)}
+              className={`apple-glass-control apple-press mt-2 hidden w-full items-center justify-center rounded-2xl px-3 py-3 transition lg:flex ${
+                moreOpen
+                  ? "bg-blue-600 text-white shadow-lg shadow-blue-600/20"
+                  : "text-slate-600 hover:text-blue-700 dark:text-slate-300 dark:hover:text-cyan-300"
+              }`}
+            >
+              <MoreHorizontal className="size-5" aria-hidden="true" />
+            </button>
           </div>
 
-          <p className="mt-8 px-3 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
+          <p className="mt-8 px-3 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400 lg:hidden">
             Administration
           </p>
-          <div className="mt-3 space-y-1.5">
-            {[
-              { label: "Settings", icon: Settings, href: "/settings" },
-              { label: "Audit & Security", icon: ShieldCheck, href: "/audit-logs" },
-            ].map((item) => (
+          <div className="mt-3 space-y-1.5 lg:hidden">
+            {administrationNavigation.map((item) => (
               <button
                 key={item.label}
                 type="button"
@@ -349,18 +714,18 @@ function Sidebar({
                   onClose();
                   onNavigate(item.href);
                 }}
-                className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-semibold text-slate-700 transition hover:bg-violet-50 hover:text-violet-700 dark:text-slate-200 dark:hover:bg-violet-400/10 dark:hover:text-violet-300"
+                className="apple-press flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-semibold text-slate-700 transition hover:bg-violet-50/70 hover:text-violet-700 lg:justify-center dark:text-slate-200 dark:hover:bg-violet-400/10 dark:hover:text-violet-300"
               >
                 <item.icon className="size-5" aria-hidden="true" />
-                <span className="flex-1">{item.label}</span>
-                <ChevronRight className="size-4" aria-hidden="true" />
+                <span className="flex-1 lg:hidden">{item.label}</span>
+                <ChevronRight className="size-4 lg:hidden" aria-hidden="true" />
               </button>
             ))}
           </div>
         </nav>
 
-        <div className="border-t border-slate-200/80 p-4 dark:border-white/10">
-          <div className="rounded-2xl bg-slate-950 p-4 text-white dark:bg-white/[0.06]">
+        <div className="border-t border-slate-200/80 p-4 dark:border-white/10 lg:hidden">
+          <div className="rounded-2xl bg-slate-950/90 p-4 text-white shadow-[0_12px_30px_-22px_rgba(15,23,42,.8)] dark:bg-white/[0.06]">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span
@@ -370,14 +735,14 @@ function Sidebar({
                       : "bg-slate-500"
                   }`}
                 />
-                <span className="text-xs font-bold">Edge agents</span>
+                <span className="text-xs font-bold">Branch workstations</span>
               </div>
               <span className="text-xs font-semibold text-slate-300">
                 {onlineAgents} online
               </span>
             </div>
             <p className="mt-2 text-[11px] leading-5 text-slate-400">
-              Camera recognition worker will be connected in Phase 5.
+              VisionTime Agent v3 reports USB attendance and CCTV health.
             </p>
           </div>
         </div>
@@ -397,9 +762,10 @@ export default function DashboardClient({
   const [mounted, setMounted] = useState(false);
   const [currentDate, setCurrentDate] = useState("");
   const [data, setData] = useState<DashboardData | null>(null);
-  const [onlineAgents, setOnlineAgents] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [signingOut, setSigningOut] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [healthFilter, setHealthFilter] = useState<HealthFilter>("all");
   const { resolvedTheme, setTheme } = useTheme();
   const router = useRouter();
 
@@ -418,72 +784,34 @@ export default function DashboardClient({
     router.refresh();
   }
 
+  const loadSummary = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const response = await fetch("/api/dashboard/summary", { cache: "no-store" });
+      const result = (await response.json()) as DashboardData | { message?: string };
+      if (!response.ok || !("ok" in result) || !result.ok) throw new Error("Dashboard data is unavailable.");
+      setData(result);
+      setError("");
+    } catch {
+      setError("The dashboard could not reach Neon. Check the API terminal output.");
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+
   useEffect(() => {
     setMounted(true);
-    setCurrentDate(
-      new Intl.DateTimeFormat("en-PH", {
-        dateStyle: "full",
-        timeZone: "Asia/Manila",
-      }).format(new Date()),
-    );
-
-    let active = true;
-
-    async function loadSummary() {
-      try {
-        const response = await fetch("/api/dashboard/summary", {
-          cache: "no-store",
-        });
-        const result = (await response.json()) as
-          DashboardData | { message?: string };
-
-        if (!response.ok || !("ok" in result) || !result.ok) {
-          throw new Error("Dashboard data is unavailable.");
-        }
-
-        if (active) {
-          setData(result);
-          setError("");
-        }
-      } catch {
-        if (active) {
-          setError(
-            "The dashboard could not reach Neon. Check the API terminal output.",
-          );
-        }
-      }
-    }
-
+    setCurrentDate(new Intl.DateTimeFormat("en-PH", { dateStyle: "full", timeZone: "Asia/Manila" }).format(new Date()));
     void loadSummary();
-
-    // Device presence is independent of the main dashboard. A slow edge query
-    // must never delay employee, camera or attendance metrics.
-    const controller = new AbortController();
-    async function loadAgents() {
-      try {
-        const response = await fetch("/api/dashboard/agents", {
-          cache: "no-store", signal: controller.signal,
-        });
-        if (!response.ok) return;
-        const result = (await response.json()) as { ok: boolean; onlineAgents: number };
-        if (active && result.ok) setOnlineAgents(result.onlineAgents);
-      } catch { /* A disconnected worker does not block the dashboard. */ }
-    }
-    void loadAgents();
-    const agentTimer = window.setInterval(() => {
-      if (!document.hidden) void loadAgents();
-    }, 30_000);
-
-    return () => {
-      active = false;
-      controller.abort();
-      window.clearInterval(agentTimer);
-    };
-  }, []);
+  }, [loadSummary]);
 
   const summary = data?.summary ?? emptyDashboard;
   const connected = data?.database.status === "connected";
   const loading = !data && !error;
+  const focusHealth = (filter: HealthFilter) => {
+    setHealthFilter(filter);
+    window.requestAnimationFrame(() => document.getElementById("branch-health")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
 
   const metrics = [
     {
@@ -495,6 +823,7 @@ export default function DashboardClient({
           : "Active employee profiles",
       icon: Users,
       color: "bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-300",
+      onClick: () => router.push("/employees"),
     },
     {
       title: "Present today",
@@ -506,47 +835,51 @@ export default function DashboardClient({
       icon: UserRoundCheck,
       color:
         "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300",
+      onClick: () => router.push("/attendance"),
     },
     {
       title: "Cameras",
       value: summary.cameras,
       description:
         summary.cameras === 0
-          ? "No cameras configured yet"
-          : "Registered camera streams",
+          ? "No CCTV cameras configured yet"
+          : "CCTV monitoring cameras",
       icon: Camera,
       color:
         "bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-300",
+      onClick: () => router.push("/cameras"),
     },
     {
-      title: "Online agents",
-      value: onlineAgents ?? 0,
+      title: "Workstations online",
+      value: summary.onlineAgents,
       description:
-        onlineAgents === null ? "Checking worker status" : onlineAgents === 0
-          ? "Recognition worker not linked"
-          : "Reporting local workers",
+        summary.onlineAgents === 0
+          ? "No VisionTime workstation online"
+          : "Reporting VisionTime branch workstations",
       icon: Activity,
       color:
         "bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300",
+      onClick: () => focusHealth("all"),
     },
   ];
+  const attentionAgents = summary.agentHealth.filter((agent) => agent.status !== "ONLINE" || agent.cctvOnline < agent.cctvTotal);
 
   return (
-    <div className="min-h-screen bg-[#f6f8fc] text-slate-900 dark:bg-[#070b14] dark:text-slate-100">
+    <div className="apple-glass-page min-h-screen text-slate-900 dark:text-slate-100">
       <Sidebar
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         onNavigate={(href) => router.push(href)}
-        onlineAgents={onlineAgents ?? 0}
+        onlineAgents={summary.onlineAgents}
       />
 
-      <div className="lg:pl-72">
-        <header className="sticky top-0 z-30 flex h-20 items-center border-b border-slate-200/80 bg-[#f6f8fc]/85 px-4 backdrop-blur-xl sm:px-6 lg:px-8 dark:border-white/10 dark:bg-[#070b14]/80">
+      <div className="lg:pl-20">
+        <header className="apple-glass-nav sticky top-0 z-30 flex h-16 items-center border-b px-4 sm:px-6 lg:px-8">
           <button
             type="button"
             aria-label="Open navigation"
             onClick={() => setSidebarOpen(true)}
-            className="mr-3 grid size-10 place-items-center rounded-2xl border border-slate-200 bg-white text-slate-600 lg:hidden dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+            className="apple-glass-control apple-press mr-3 grid size-10 place-items-center rounded-2xl text-slate-600 lg:hidden dark:text-slate-300"
           >
             <Menu className="size-5" />
           </button>
@@ -567,7 +900,7 @@ export default function DashboardClient({
                   ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-400/20 dark:bg-emerald-400/10 dark:text-emerald-300"
                   : error
                     ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-400/20 dark:bg-rose-400/10 dark:text-rose-300"
-                    : "border-slate-200 bg-white text-slate-500 dark:border-white/10 dark:bg-white/5 dark:text-slate-400"
+                    : "apple-glass-subtle text-slate-500 dark:text-slate-400"
               }`}
             >
               <span
@@ -586,103 +919,88 @@ export default function DashboardClient({
                   : "Checking Neon"}
             </div>
 
-            <button
-              type="button"
-              disabled
-              aria-label="Notifications will be available in a later phase"
-              className="relative grid size-10 cursor-not-allowed place-items-center rounded-2xl border border-slate-200 bg-white text-slate-400 dark:border-white/10 dark:bg-white/5 dark:text-slate-500"
-            >
-              <Bell className="size-5" />
-            </button>
+            <button type="button" onClick={() => void loadSummary()} disabled={refreshing} aria-label="Refresh dashboard" title="Refresh dashboard" className="apple-glass-control apple-press grid size-10 place-items-center rounded-2xl text-slate-600 hover:text-blue-700 disabled:opacity-50 dark:text-slate-300"><RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} /></button>
 
-            <button
-              type="button"
-              aria-label="Toggle color theme"
-              onClick={() =>
-                mounted && setTheme(resolvedTheme === "dark" ? "light" : "dark")
-              }
-              className="grid size-10 place-items-center rounded-2xl border border-slate-200 bg-white text-slate-600 transition hover:-translate-y-0.5 hover:shadow-lg dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
-            >
-              {mounted && resolvedTheme === "dark" ? (
-                <Sun className="size-5" />
-              ) : (
-                <Moon className="size-5" />
-              )}
-            </button>
-
-            <div className="ml-1 hidden max-w-44 text-right md:block">
-              <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
-                {user.name}
-              </p>
-              <p className="mt-0.5 truncate text-[10px] text-slate-500 dark:text-slate-400">
-                {user.email}
-              </p>
-            </div>
-
-            <div className="grid size-10 place-items-center rounded-2xl bg-gradient-to-br from-slate-800 to-slate-950 text-xs font-black text-white shadow-lg dark:from-blue-500 dark:to-cyan-400">
-              {initials}
-            </div>
-
-            <button
-              type="button"
-              aria-label="Sign out"
-              title="Sign out"
-              disabled={signingOut}
-              onClick={handleSignOut}
-              className="grid size-10 place-items-center rounded-2xl border border-slate-200 bg-white text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-wait disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:border-rose-400/20 dark:hover:bg-rose-400/10 dark:hover:text-rose-300"
-            >
-              <LogOut className="size-4.5" />
-            </button>
+            <details className="relative">
+              <summary className="apple-glass-control apple-press grid size-10 cursor-pointer list-none place-items-center rounded-2xl text-slate-600 marker:content-none [&::-webkit-details-marker]:hidden dark:text-slate-300">
+                <span className="grid size-8 place-items-center rounded-xl bg-gradient-to-br from-slate-800 to-slate-950 text-[10px] font-black text-white shadow-sm dark:from-blue-500 dark:to-cyan-400">
+                  {initials}
+                </span>
+              </summary>
+              <div className="apple-glass absolute right-0 top-[calc(100%+0.65rem)] z-50 w-64 overflow-hidden rounded-[20px] p-1.5">
+                <div className="border-b border-white/65 px-3 py-2.5 dark:border-white/[.08]">
+                  <p className="truncate text-xs font-black text-slate-950 dark:text-white">
+                    {user.name}
+                  </p>
+                  <p className="mt-0.5 truncate text-[10px] text-slate-500 dark:text-slate-400">
+                    {user.email}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Toggle color theme"
+                  onClick={() =>
+                    mounted &&
+                    setTheme(resolvedTheme === "dark" ? "light" : "dark")
+                  }
+                  className="apple-press mt-1 flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-700 transition hover:bg-white/55 dark:text-slate-200 dark:hover:bg-white/[.06]"
+                >
+                  {mounted && resolvedTheme === "dark" ? (
+                    <Sun className="size-4" />
+                  ) : (
+                    <Moon className="size-4" />
+                  )}
+                  {mounted && resolvedTheme === "dark"
+                    ? "Use light appearance"
+                    : "Use dark appearance"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => router.push("/settings")}
+                  className="apple-press flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-700 transition hover:bg-white/55 dark:text-slate-200 dark:hover:bg-white/[.06]"
+                >
+                  <Settings className="size-4" />
+                  Account settings
+                </button>
+                <div className="mt-1 border-t border-white/65 pt-1 dark:border-white/[.08]">
+                  <button
+                    type="button"
+                    disabled={signingOut}
+                    onClick={handleSignOut}
+                    className="apple-press flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-rose-600 transition hover:bg-rose-50/80 disabled:cursor-wait disabled:opacity-50 dark:text-rose-300 dark:hover:bg-rose-400/10"
+                  >
+                    <LogOut className="size-4" />
+                    {signingOut ? "Signing out…" : "Sign out"}
+                  </button>
+                </div>
+              </div>
+            </details>
           </div>
         </header>
 
-        <main className="mx-auto max-w-[1600px] px-4 py-7 sm:px-6 lg:px-8 lg:py-9">
+        <main className="mx-auto max-w-[1800px] px-4 py-5 sm:px-6 lg:px-8">
           <motion.section
-            initial={{ opacity: 0, y: 12 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.42 }}
-            className="relative overflow-hidden rounded-[2rem] bg-slate-950 p-6 text-white shadow-[0_30px_80px_-38px_rgba(15,23,42,0.75)] sm:p-8 lg:p-10 dark:border dark:border-white/10"
+            transition={{ duration: 0.3 }}
+            className="flex flex-col gap-2 border-b border-white/65 pb-3 sm:flex-row sm:items-end sm:justify-between dark:border-white/10"
           >
-            <div className="absolute -right-24 -top-28 size-80 rounded-full bg-blue-600/30 blur-3xl" />
-            <div className="absolute -bottom-32 right-1/4 size-72 rounded-full bg-cyan-400/15 blur-3xl" />
-            <div className="relative grid gap-8 lg:grid-cols-[1fr_auto] lg:items-end">
-              <div>
-                <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-cyan-200">
-                  <Zap className="size-3.5" />
-                  Local development workspace
-                </div>
-                <h1 className="mt-5 max-w-3xl text-3xl font-semibold tracking-[-0.045em] sm:text-4xl lg:text-5xl">
-                  {organization.name} is ready for workforce setup.
-                </h1>
-                <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-300 sm:text-base">
-                  Your company boundary and Owner permissions are active.
-                  Employee, camera, attendance, and payroll modules will activate
-                  as each phase is built.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 sm:flex">
-                <div className="rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 backdrop-blur">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
-                    Companies
-                  </p>
-                  <p className="mt-1 text-2xl font-semibold">
-                    {summary.companies}
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 backdrop-blur">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
-                    Schema
-                  </p>
-                  <p className="mt-1 text-2xl font-semibold">
-                    {data?.database.tableCount ?? "—"}
-                    <span className="ml-1 text-xs font-medium text-slate-400">
-                      tables
-                    </span>
-                  </p>
-                </div>
-              </div>
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-[.16em] text-blue-600 dark:text-cyan-300">
+                Workspace overview
+              </p>
+              <h1 className="mt-1 text-2xl font-black tracking-[-.04em] text-slate-950 dark:text-white">
+                {organization.name}
+              </h1>
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                Today at a glance: people, attendance, and branch availability.
+              </p>
             </div>
+            <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500">
+              {summary.agentHealth.length
+                ? `${summary.agentHealth.length} branch workstation${summary.agentHealth.length === 1 ? "" : "s"} reporting`
+                : "No workstation reporting yet"}
+            </p>
           </motion.section>
 
           {error && (
@@ -691,184 +1009,107 @@ export default function DashboardClient({
             </div>
           )}
 
-          <section className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {metrics.map((metric, index) => (
-              <MetricCard
-                key={metric.title}
-                {...metric}
-                loading={metric.title === "Online agents" ? onlineAgents === null : loading}
-                index={index}
-              />
-            ))}
-          </section>
+          <MetricStrip metrics={metrics} loading={loading} />
 
-          <section className="mt-6 grid gap-6 xl:grid-cols-[1.4fr_1fr]">
-            <Surface className="overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-5 py-5 sm:px-6 dark:border-white/10">
-                <div>
-                  <h2 className="font-bold tracking-[-0.02em] text-slate-950 dark:text-white">
-                    Today&apos;s attendance
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Accepted recognition and manual events for the Philippine
-                    day
-                  </p>
-                </div>
-                <span className="rounded-full bg-blue-50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">
-                  Real database data
-                </span>
-              </div>
+          <AgentHealthPanel agents={summary.agentHealth} filter={healthFilter} onFilterChange={setHealthFilter} />
 
-              <div className="grid min-h-72 place-items-center p-6 text-center">
-                <div className="max-w-md">
-                  <div className="mx-auto grid size-16 place-items-center rounded-3xl bg-slate-100 text-slate-400 dark:bg-white/5 dark:text-slate-500">
-                    <UserRoundCheck className="size-8" />
-                  </div>
-                  <h3 className="mt-5 text-lg font-bold text-slate-950 dark:text-white">
-                    {summary.attendanceToday === 0
-                      ? "No attendance events yet"
-                      : `${summary.attendanceToday} employees detected today`}
-                  </h3>
-                  <p className="mt-2 text-sm leading-6 text-slate-500 dark:text-slate-400">
-                    {summary.attendanceToday === 0
-                      ? "This area will populate after employees are enrolled and the local recognition worker starts sending accepted events."
-                      : "Detailed event rows will become available when the Attendance module is implemented in Phase 4."}
-                  </p>
-                </div>
-              </div>
-            </Surface>
-
-            <Surface className="p-5 sm:p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="font-bold tracking-[-0.02em] text-slate-950 dark:text-white">
-                    System readiness
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Current implementation status
-                  </p>
-                </div>
-                <div className="grid size-10 place-items-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300">
-                  <ShieldCheck className="size-5" />
-                </div>
-              </div>
-
-              <div className="mt-6 space-y-3">
-                {[
-                  {
-                    title: "Neon PostgreSQL",
-                    detail: connected
-                      ? `${data?.database.tableCount} tables · ${data?.database.permissionCount} permissions`
-                      : "Checking database connection",
-                    done: connected,
-                  },
-                  {
-                    title: "Responsive UI foundation",
-                    detail: "Dashboard shell and themes",
-                    done: true,
-                  },
-                  {
-                    title: "Authentication",
-                    detail: "Next Phase 1 milestone",
-                    done: false,
-                  },
-                  {
-                    title: "Local recognition worker",
-                    detail: "Camera integration in Phase 5",
-                    done: false,
-                  },
-                ].map((item) => (
-                  <div
-                    key={item.title}
-                    className="flex items-start gap-3 rounded-2xl border border-slate-200/80 p-3.5 dark:border-white/10"
-                  >
-                    <div
-                      className={`mt-0.5 grid size-7 shrink-0 place-items-center rounded-full ${
-                        item.done
-                          ? "bg-emerald-500 text-white"
-                          : "bg-slate-100 text-slate-400 dark:bg-white/5 dark:text-slate-500"
-                      }`}
-                    >
-                      {item.done ? (
-                        <Check className="size-4" />
-                      ) : (
-                        <LockKeyhole className="size-3.5" />
-                      )}
-                    </div>
-                    <div>
-                      <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                        {item.title}
-                      </p>
-                      <p className="mt-0.5 text-xs leading-5 text-slate-500 dark:text-slate-400">
-                        {item.detail}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </Surface>
-          </section>
-
-          <section className="mt-6 grid gap-6 lg:grid-cols-3">
-            <Surface className="p-5 sm:p-6 lg:col-span-2">
-              <div className="flex items-center gap-3">
-                <div className="grid size-11 place-items-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-300">
-                  <Database className="size-5" />
-                </div>
-                <div>
-                  <h2 className="font-bold text-slate-950 dark:text-white">
-                    Data foundation
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Your empty database is ready for real company records
-                  </p>
-                </div>
-              </div>
-
-              <div className="mt-6 grid gap-3 sm:grid-cols-3">
-                {[
-                  ["Tables", data?.database.tableCount ?? "—"],
-                  ["Permissions", data?.database.permissionCount ?? "—"],
-                  ["Connection", connected ? "Secure" : "Checking"],
-                ].map(([label, value]) => (
-                  <div
-                    key={label}
-                    className="rounded-2xl bg-slate-50 p-4 dark:bg-white/[0.04]"
-                  >
-                    <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
-                      {label}
+          <Surface className="mt-4 overflow-hidden">
+            <div className="grid divide-y divide-white/70 xl:grid-cols-[1.1fr_.9fr] xl:divide-x xl:divide-y-0 dark:divide-white/[.07]">
+              <section className="flex min-h-[132px] flex-col justify-between gap-3 p-4 sm:p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[10px] font-black uppercase tracking-[.14em] text-slate-400 dark:text-slate-500">
+                      Attendance today
                     </p>
-                    <p className="mt-2 text-xl font-bold text-slate-950 dark:text-white">
-                      {value}
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      Confirmed events from your branches.
                     </p>
                   </div>
-                ))}
-              </div>
-            </Surface>
-
-            <Surface className="relative overflow-hidden bg-gradient-to-br from-blue-600 to-blue-700 p-5 text-white sm:p-6 dark:border-blue-400/20 dark:bg-none">
-              <div className="absolute -right-10 -top-10 size-40 rounded-full bg-cyan-300/20 blur-2xl" />
-              <div className="relative">
-                <ScanFace className="size-8 text-cyan-200" />
-                <h2 className="mt-8 text-xl font-bold tracking-[-0.03em]">
-                  Next: secure sign-in
-                </h2>
-                <p className="mt-2 text-sm leading-6 text-blue-100">
-                  Authentication comes before company and employee management so
-                  every protected action has a verified user.
-                </p>
-                <div className="mt-6 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-cyan-100">
-                  Phase 1 milestone
-                  <ChevronRight className="size-4" />
+                  <div className="grid size-8 place-items-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-300">
+                    <UserRoundCheck className="size-4" />
+                  </div>
                 </div>
-              </div>
-            </Surface>
-          </section>
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div className="flex items-baseline gap-2">
+                    <p className="text-3xl font-black tracking-[-.05em] text-slate-950 dark:text-white">
+                      {loading
+                        ? "—"
+                        : summary.attendanceToday.toLocaleString("en-PH")}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {summary.attendanceToday === 1
+                        ? "employee present"
+                        : "employees present"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => router.push("/attendance")}
+                    className="apple-glass-control apple-press inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-black text-blue-700 dark:text-blue-300"
+                  >
+                    Attendance
+                    <ChevronRight className="size-3.5" />
+                  </button>
+                </div>
+              </section>
 
-          <footer className="mt-8 flex flex-col gap-2 border-t border-slate-200/80 py-6 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between dark:border-white/10">
-            <p>VisionTime local development environment</p>
-            <p>Database secrets remain server-side</p>
-          </footer>
+              <section className="flex min-h-[132px] flex-col justify-between gap-3 p-4 sm:p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[10px] font-black uppercase tracking-[.14em] text-slate-400 dark:text-slate-500">
+                      Needs attention
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      Offline workstations or cameras.
+                    </p>
+                  </div>
+                  <div
+                    className={`grid size-8 place-items-center rounded-xl ${
+                      attentionAgents.length
+                        ? "bg-amber-50 text-amber-600 dark:bg-amber-400/10 dark:text-amber-300"
+                        : "bg-emerald-50 text-emerald-600 dark:bg-emerald-400/10 dark:text-emerald-300"
+                    }`}
+                  >
+                    {attentionAgents.length ? (
+                      <AlertTriangle className="size-4" />
+                    ) : (
+                      <Check className="size-4" />
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  {attentionAgents.length ? (
+                    <div className="min-w-0">
+                      <p className="text-sm font-black text-amber-800 dark:text-amber-100">
+                        {attentionAgents.length} branch
+                        {attentionAgents.length === 1 ? "" : "es"} need review
+                      </p>
+                      <p className="mt-0.5 truncate text-xs text-amber-700/80 dark:text-amber-200/80">
+                        {attentionAgents
+                          .slice(0, 2)
+                          .map((agent) => agent.branchName)
+                          .join(", ")}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-sm font-black text-emerald-800 dark:text-emerald-100">
+                      All reporting branches look healthy.
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => router.push("/cameras")}
+                    className="apple-glass-control apple-press inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-black text-slate-700 hover:text-violet-700 dark:text-slate-200"
+                  >
+                    Cameras
+                    <ChevronRight className="size-3.5" />
+                  </button>
+                </div>
+              </section>
+            </div>
+          </Surface>
+
+          <footer className="mt-5 flex flex-col gap-2 border-t border-slate-200/80 py-5 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between dark:border-white/10"><p>VisionTime operations overview</p><p>{connected ? "Live workspace data" : "Reconnecting to workspace data"}</p></footer>
         </main>
       </div>
     </div>

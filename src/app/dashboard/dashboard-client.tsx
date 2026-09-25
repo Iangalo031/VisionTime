@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useState, type ElementType, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ElementType, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
@@ -8,7 +8,6 @@ import { authClient } from "@/lib/auth-client";
 import {
   Activity,
   AlertTriangle,
-  Bell,
   Boxes,
   Building2,
   CalendarDays,
@@ -23,6 +22,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  MoreHorizontal,
   RefreshCw,
   ScanFace,
   Settings,
@@ -161,13 +161,23 @@ const navigation: NavigationItem[] = [
     active: true,
     href: "/inventory",
   },
-  {
-    label: "Audit Logs",
-    icon: ShieldCheck,
-    phase: "Ready",
-    active: true,
-    href: "/audit-logs",
-  },
+];
+
+const primaryNavigationLabels = new Set([
+  "Overview",
+  "Employees",
+  "Attendance",
+  "Cameras",
+  "Inventory",
+]);
+
+const moreNavigation = navigation.filter(
+  (item) => !primaryNavigationLabels.has(item.label),
+);
+
+const administrationNavigation = [
+  { label: "Settings", icon: Settings, href: "/settings" },
+  { label: "Audit & Security", icon: ShieldCheck, href: "/audit-logs" },
 ];
 
 const emptyDashboard: DashboardData["summary"] = {
@@ -198,64 +208,54 @@ function Surface({
   );
 }
 
-function MetricCard({
-  title,
-  value,
-  description,
-  icon: Icon,
-  color,
-  loading,
-  index,
-  onClick,
-}: {
+type DashboardMetric = {
   title: string;
   value: number;
   description: string;
   icon: ElementType;
   color: string;
-  loading: boolean;
-  index: number;
   onClick: () => void;
+};
+
+function MetricStrip({
+  metrics,
+  loading,
+}: {
+  metrics: DashboardMetric[];
+  loading: boolean;
 }) {
   return (
-    <motion.button
-      type="button"
-      onClick={onClick}
-      className="group block w-full cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
-      initial={{ opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.38, delay: index * 0.06 }}
-      whileHover={{ y: -3 }}
-      whileTap={{ scale: 0.985 }}
-    >
-      <Surface className="h-full p-4 transition duration-200 group-hover:border-blue-200 group-hover:shadow-[0_20px_40px_-28px_rgba(37,99,235,.45)] dark:group-hover:border-blue-400/30">
-        <div className="flex items-start justify-between gap-4">
-          <div
-            className={`grid size-9 place-items-center rounded-xl ${color}`}
+    <Surface className="mt-4 overflow-hidden">
+      <div className="grid divide-y divide-white/70 sm:grid-cols-2 sm:divide-x sm:divide-y-0 xl:grid-cols-4 dark:divide-white/[.07]">
+        {metrics.map(({ title, value, description, icon: Icon, color, onClick }) => (
+          <button
+            key={title}
+            type="button"
+            onClick={onClick}
+            className="apple-press group flex min-h-[94px] items-center gap-3 px-4 py-3.5 text-left transition hover:bg-white/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-white/[.035] sm:px-5"
           >
-            <Icon className="size-5" aria-hidden="true" />
-          </div>
-      <span className="apple-glass-subtle rounded-full px-2 py-1 text-[9px] font-bold uppercase tracking-[0.13em] text-slate-500 dark:text-slate-400">
-            Live
-          </span>
-        </div>
-        <div className="mt-4">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {title}
-          </p>
-          {loading ? (
-            <div className="mt-2 h-10 w-20 animate-pulse rounded-xl bg-slate-100 dark:bg-white/5" />
-          ) : (
-            <p className="mt-1 text-3xl font-semibold tracking-[-0.045em] text-slate-950 dark:text-white">
-              {value.toLocaleString("en-PH")}
-            </p>
-          )}
-          <p className="mt-1.5 text-[11px] leading-4 text-slate-500 dark:text-slate-400">
-            {description}
-          </p>
-        </div>
-      </Surface>
-    </motion.button>
+            <div className={`grid size-9 shrink-0 place-items-center rounded-xl ${color}`}>
+              <Icon className="size-4.5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[10px] font-black uppercase tracking-[.12em] text-slate-400 dark:text-slate-500">
+                {title}
+              </p>
+              {loading ? (
+                <div className="mt-2 h-6 w-14 animate-pulse rounded-lg bg-slate-100 dark:bg-white/5" />
+              ) : (
+                <p className="mt-0.5 text-2xl font-black tracking-[-.045em] text-slate-950 dark:text-white">
+                  {value.toLocaleString("en-PH")}
+                </p>
+              )}
+              <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                {description}
+              </p>
+            </div>
+          </button>
+        ))}
+      </div>
+    </Surface>
   );
 }
 
@@ -276,41 +276,214 @@ function AgentStatus({ label, value }: { label: string; value: string }) {
 
 type HealthFilter = "all" | "attention";
 
-function AgentHealthPanel({ agents, filter, onFilterChange }: { agents: AgentHealth[]; filter: HealthFilter; onFilterChange: (filter: HealthFilter) => void }) {
+function SignalPill({
+  label,
+  value,
+  online,
+}: {
+  label: string;
+  value: string;
+  online?: boolean;
+}) {
+  return (
+    <span className="apple-glass-subtle inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold text-slate-500 dark:text-slate-400">
+      <span
+        className={`size-1.5 rounded-full ${
+          online === undefined
+            ? "bg-slate-400"
+            : online
+              ? "bg-emerald-500"
+              : "bg-amber-500"
+        }`}
+      />
+      <span className="text-slate-500 dark:text-slate-400">{label}</span>
+      <span className="text-slate-800 dark:text-slate-100">{value}</span>
+    </span>
+  );
+}
+
+function AgentHealthPanel({
+  agents,
+  filter,
+  onFilterChange,
+}: {
+  agents: AgentHealth[];
+  filter: HealthFilter;
+  onFilterChange: (filter: HealthFilter) => void;
+}) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const attentionAgents = agents.filter((agent) => agent.status !== "ONLINE" || agent.cctvOnline < agent.cctvTotal);
+  const attentionAgents = agents.filter(
+    (agent) =>
+      agent.status !== "ONLINE" || agent.cctvOnline < agent.cctvTotal,
+  );
   const visibleAgents = filter === "attention" ? attentionAgents : agents;
+
   return (
     <Surface id="branch-health" className="mt-4 overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-4 py-4 sm:px-5 dark:border-white/10">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-4 py-3.5 sm:px-5 dark:border-white/10">
         <div>
-          <h2 className="font-black tracking-[-0.02em] text-slate-950 dark:text-white">Branch workstation health</h2>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Recognition, USB attendance, and CCTV health by branch.</p>
+          <p className="text-[10px] font-black uppercase tracking-[.14em] text-blue-600 dark:text-cyan-300">
+            Live branch signals
+          </p>
+          <h2 className="mt-0.5 font-black tracking-[-0.02em] text-slate-950 dark:text-white">
+            Workstation health
+          </h2>
         </div>
-        <div className="flex items-center gap-2"><div className="apple-segment flex rounded-lg p-0.5"><button type="button" onClick={() => onFilterChange("all")} className={`apple-press h-7 rounded-md px-2.5 text-[10px] font-black uppercase tracking-wide transition ${filter === "all" ? "apple-segment-active text-slate-900 dark:text-white" : "text-slate-500 dark:text-slate-400"}`}>All ({agents.length})</button><button type="button" onClick={() => onFilterChange("attention")} className={`apple-press h-7 rounded-md px-2.5 text-[10px] font-black uppercase tracking-wide transition ${filter === "attention" ? "bg-amber-400 text-slate-950 shadow-sm" : "text-slate-500 dark:text-slate-400"}`}>Attention ({attentionAgents.length})</button></div><span className="apple-glass-subtle hidden rounded-full px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-700 md:inline dark:text-emerald-300">{agents.filter((agent) => agent.status === "ONLINE").length}/{agents.length} online</span></div>
+        <div className="flex items-center gap-2">
+          <div className="apple-segment flex rounded-lg p-0.5">
+            <button
+              type="button"
+              onClick={() => onFilterChange("all")}
+              className={`apple-press h-7 rounded-md px-2.5 text-[10px] font-black uppercase tracking-wide transition ${
+                filter === "all"
+                  ? "apple-segment-active text-slate-900 dark:text-white"
+                  : "text-slate-500 dark:text-slate-400"
+              }`}
+            >
+              All ({agents.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => onFilterChange("attention")}
+              className={`apple-press h-7 rounded-md px-2.5 text-[10px] font-black uppercase tracking-wide transition ${
+                filter === "attention"
+                  ? "bg-amber-400 text-slate-950 shadow-sm"
+                  : "text-slate-500 dark:text-slate-400"
+              }`}
+            >
+              Attention ({attentionAgents.length})
+            </button>
+          </div>
+          <span className="apple-glass-subtle hidden rounded-full px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-700 md:inline dark:text-emerald-300">
+            {agents.filter((agent) => agent.status === "ONLINE").length}/
+            {agents.length} online
+          </span>
+        </div>
       </div>
       {visibleAgents.length ? (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[850px] text-left">
-            <thead className="apple-glass-table-head text-[10px] font-black uppercase tracking-[.13em] text-slate-400">
-              <tr><th className="px-5 py-3">Branch</th><th className="px-4 py-3">Recognition</th><th className="px-4 py-3">USB attendance</th><th className="px-4 py-3">CCTV</th><th className="px-4 py-3">Employees</th><th className="px-5 py-3 text-right">Last heartbeat</th></tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-white/[.06]">
-              {visibleAgents.map((agent) => <Fragment key={agent.id}><tr className={`apple-glass-row ${expandedId === agent.id ? "bg-blue-50/55 dark:bg-blue-400/[.04]" : ""}`}>
-                <td className="px-5 py-3"><button type="button" onClick={() => setExpandedId((current) => current === agent.id ? null : agent.id)} className="flex w-full items-center gap-2.5 text-left"><span className={`relative size-2 rounded-full ${agent.status === "ONLINE" ? "status-pulse bg-emerald-500 text-emerald-500" : "bg-slate-400"}`} /><div className="min-w-0 flex-1"><p className="truncate text-sm font-black text-slate-950 dark:text-white">{agent.branchName}</p><p className="mt-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-400">{agent.status} · Click for details</p></div><ChevronRight className={`size-4 shrink-0 text-slate-400 transition ${expandedId === agent.id ? "rotate-90 text-blue-600" : ""}`} /></button></td>
-                <td className="px-4 py-3"><AgentStatus label="Service" value={agent.recognition} /></td>
-                <td className="px-4 py-3"><AgentStatus label="Camera" value={agent.usbCamera} /></td>
-                <td className="px-4 py-3"><div className="apple-glass-subtle rounded-xl px-3 py-2"><p className="text-xs font-black text-violet-700 dark:text-violet-200">{agent.cctvOnline}/{agent.cctvTotal} online</p><p className="mt-0.5 text-[10px] text-violet-600/75 dark:text-violet-200/70">MediaMTX {agent.mediaMtx}</p></div></td>
-                <td className="px-4 py-3 text-sm font-black tabular-nums">{agent.employeesSynced}<span className="ml-1 text-[10px] font-medium text-slate-400">synced</span></td>
-                <td className="px-5 py-3 text-right text-xs font-semibold text-slate-500">{heartbeatLabel(agent.lastHeartbeatAt)}</td>
-              </tr>{expandedId === agent.id && <tr><td colSpan={6} className="bg-white/25 px-5 py-3 dark:bg-white/[.025]"><div className="grid gap-2 text-xs sm:grid-cols-3"><div className="apple-glass-subtle rounded-lg px-3 py-2"><p className="text-[9px] font-black uppercase tracking-wide text-slate-400">Recognition</p><p className="mt-1 font-bold">{agent.recognition}</p></div><div className="apple-glass-subtle rounded-lg px-3 py-2"><p className="text-[9px] font-black uppercase tracking-wide text-slate-400">CCTV monitoring</p><p className="mt-1 font-bold">{agent.cctvOnline} of {agent.cctvTotal} camera{agent.cctvTotal === 1 ? "" : "s"} online</p></div><div className="apple-glass-subtle rounded-lg px-3 py-2"><p className="text-[9px] font-black uppercase tracking-wide text-slate-400">Last verified heartbeat</p><p className="mt-1 font-bold">{heartbeatLabel(agent.lastHeartbeatAt)}</p></div></div></td></tr>}</Fragment>)}
-            </tbody>
-          </table>
+        <div className="divide-y divide-slate-100 dark:divide-white/[.06]">
+          {visibleAgents.map((agent) => {
+            const expanded = expandedId === agent.id;
+            const cctvLabel = agent.cctvTotal
+              ? `${agent.cctvOnline}/${agent.cctvTotal} online`
+              : "No cameras";
+
+            return (
+              <div key={agent.id}>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedId((current) =>
+                      current === agent.id ? null : agent.id,
+                    )
+                  }
+                  className={`apple-press flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-white/45 sm:px-5 dark:hover:bg-white/[.035] ${
+                    expanded ? "bg-blue-50/45 dark:bg-blue-400/[.04]" : ""
+                  }`}
+                >
+                  <span
+                    className={`relative size-2.5 shrink-0 rounded-full ${
+                      agent.status === "ONLINE"
+                        ? "status-pulse bg-emerald-500 text-emerald-500"
+                        : "bg-amber-500"
+                    }`}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-black text-slate-950 dark:text-white">
+                      {agent.branchName}
+                    </p>
+                    <p className="mt-0.5 text-[10px] font-bold uppercase tracking-[.1em] text-slate-400">
+                      {agent.status === "ONLINE"
+                        ? "Workstation reporting"
+                        : `${agent.status} workstation`}
+                    </p>
+                  </div>
+                  <div className="hidden items-center gap-1.5 xl:flex">
+                    <SignalPill
+                      label="Recognition"
+                      value={agent.recognition}
+                      online={agent.recognition === "ONLINE"}
+                    />
+                    <SignalPill
+                      label="USB"
+                      value={agent.usbCamera}
+                      online={agent.usbCamera === "ONLINE"}
+                    />
+                    <SignalPill
+                      label="CCTV"
+                      value={cctvLabel}
+                      online={
+                        agent.cctvTotal
+                          ? agent.cctvOnline === agent.cctvTotal
+                          : undefined
+                      }
+                    />
+                  </div>
+                  <div className="hidden min-w-28 text-right 2xl:block">
+                    <p className="text-[9px] font-black uppercase tracking-[.1em] text-slate-400">
+                      Heartbeat
+                    </p>
+                    <p className="mt-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      {heartbeatLabel(agent.lastHeartbeatAt)}
+                    </p>
+                  </div>
+                  <ChevronRight
+                    className={`size-4 shrink-0 text-slate-400 transition ${
+                      expanded ? "rotate-90 text-blue-600" : ""
+                    }`}
+                  />
+                </button>
+                {expanded && (
+                  <div className="border-t border-white/65 bg-white/20 px-4 py-3 sm:px-5 dark:border-white/[.05] dark:bg-white/[.02]">
+                    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                      <AgentStatus label="Recognition" value={agent.recognition} />
+                      <AgentStatus label="USB attendance" value={agent.usbCamera} />
+                      <div className="apple-glass-subtle rounded-xl px-3 py-2">
+                        <p className="text-[10px] font-bold uppercase tracking-[.12em] text-slate-500 dark:text-slate-400">
+                          CCTV monitoring
+                        </p>
+                        <p className="mt-1 text-xs font-black text-slate-900 dark:text-white">
+                          {agent.cctvOnline} of {agent.cctvTotal} online
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                          MediaMTX {agent.mediaMtx}
+                        </p>
+                      </div>
+                      <div className="apple-glass-subtle rounded-xl px-3 py-2">
+                        <p className="text-[10px] font-bold uppercase tracking-[.12em] text-slate-500 dark:text-slate-400">
+                          Last verified heartbeat
+                        </p>
+                        <p className="mt-1 text-xs font-black text-slate-900 dark:text-white">
+                          {heartbeatLabel(agent.lastHeartbeatAt)}
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                          {agent.employeesSynced} employees synced
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       ) : agents.length ? (
-        <div className="p-7 text-center text-sm text-slate-500 dark:text-slate-400"><AlertTriangle className="mx-auto size-5 text-amber-500" /><p className="mt-2 font-bold">No branch needs attention right now.</p><button type="button" onClick={() => onFilterChange("all")} className="mt-2 text-xs font-black text-blue-600 dark:text-cyan-300">Show all branches</button></div>
+        <div className="p-7 text-center text-sm text-slate-500 dark:text-slate-400">
+          <Check className="mx-auto size-5 text-emerald-500" />
+          <p className="mt-2 font-bold">No branch needs attention right now.</p>
+          <button
+            type="button"
+            onClick={() => onFilterChange("all")}
+            className="mt-2 text-xs font-black text-blue-600 dark:text-cyan-300"
+          >
+            Show all branches
+          </button>
+        </div>
       ) : (
-        <div className="p-6 text-sm text-slate-500 dark:text-slate-400">No branch workstation has been installed yet. Download VisionTime Agent, sign in, select a branch, and choose its USB webcam.</div>
+        <div className="p-6 text-sm text-slate-500 dark:text-slate-400">
+          No branch workstation has been installed yet. Download VisionTime
+          Agent, sign in, select a branch, and choose its USB webcam.
+        </div>
       )}
     </Surface>
   );
@@ -327,6 +500,8 @@ function Sidebar({
   onNavigate: (href: string) => void;
   onlineAgents: number;
 }) {
+  const [moreOpen, setMoreOpen] = useState(false);
+
   return (
     <>
       {open && (
@@ -339,6 +514,99 @@ function Sidebar({
           exit={{ opacity: 0 }}
           onClick={onClose}
         />
+      )}
+
+      {moreOpen && (
+        <>
+          <button
+            type="button"
+            aria-label="Close more tools"
+            className="fixed inset-0 z-40 hidden cursor-default lg:block"
+            onClick={() => setMoreOpen(false)}
+          />
+          <motion.div
+            initial={{ opacity: 0, y: -8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.16 }}
+            className="apple-glass fixed left-24 top-20 z-[60] hidden w-[420px] rounded-[22px] p-3 lg:block"
+          >
+            <div className="flex items-center justify-between gap-3 px-2 pb-3">
+              <div>
+                <p className="text-sm font-black text-slate-950 dark:text-white">
+                  More tools
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  Secondary workspaces and administration.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close more tools"
+                onClick={() => setMoreOpen(false)}
+                className="apple-glass-control apple-press grid size-8 place-items-center rounded-lg text-slate-500 dark:text-slate-300"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 border-t border-white/65 pt-2.5 dark:border-white/[.08]">
+              {moreNavigation.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    disabled={!item.active}
+                    title={
+                      item.active ? item.label : `${item.label} — ${item.phase}`
+                    }
+                    onClick={
+                      item.active
+                        ? () => {
+                            setMoreOpen(false);
+                            onClose();
+                            if (item.href && !item.current) onNavigate(item.href);
+                          }
+                        : undefined
+                    }
+                    className={`apple-press flex min-h-16 items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-bold transition ${
+                      item.active
+                        ? "text-slate-700 hover:bg-blue-50 hover:text-blue-700 dark:text-slate-200 dark:hover:bg-blue-400/10 dark:hover:text-cyan-300"
+                        : "cursor-not-allowed text-slate-400 opacity-70 dark:text-slate-500"
+                    }`}
+                  >
+                    <Icon className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    {!item.active && (
+                      <span className="text-[8px] font-black uppercase tracking-wide">
+                        {item.phase}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-1.5 border-t border-white/65 pt-2.5 dark:border-white/[.08]">
+              {administrationNavigation.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onClose();
+                      onNavigate(item.href);
+                    }}
+                    className="apple-press flex min-h-12 items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-700 transition hover:bg-violet-50/70 hover:text-violet-700 dark:text-slate-200 dark:hover:bg-violet-400/10 dark:hover:text-violet-300"
+                  >
+                    <Icon className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </motion.div>
+        </>
       )}
 
       <aside
@@ -378,6 +646,7 @@ function Sidebar({
           <div className="mt-3 space-y-1.5">
             {navigation.map((item) => {
               const Icon = item.icon;
+              const isPrimary = primaryNavigationLabels.has(item.label);
               return (
                 <button
                   key={item.label}
@@ -396,6 +665,8 @@ function Sidebar({
                       : undefined
                   }
                   className={`group flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-semibold transition lg:justify-center ${
+                    isPrimary ? "lg:flex" : "lg:hidden"
+                  } ${
                     item.current
                       ? "bg-blue-600 text-white shadow-lg shadow-blue-600/20"
                       : item.active
@@ -415,20 +686,27 @@ function Sidebar({
                 </button>
               );
             })}
+            <button
+              type="button"
+              aria-label="Open more tools"
+              aria-expanded={moreOpen}
+              title="More tools"
+              onClick={() => setMoreOpen((current) => !current)}
+              className={`apple-glass-control apple-press mt-2 hidden w-full items-center justify-center rounded-2xl px-3 py-3 transition lg:flex ${
+                moreOpen
+                  ? "bg-blue-600 text-white shadow-lg shadow-blue-600/20"
+                  : "text-slate-600 hover:text-blue-700 dark:text-slate-300 dark:hover:text-cyan-300"
+              }`}
+            >
+              <MoreHorizontal className="size-5" aria-hidden="true" />
+            </button>
           </div>
 
           <p className="mt-8 px-3 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400 lg:hidden">
             Administration
           </p>
-          <div className="mt-3 space-y-1.5">
-            {[
-              { label: "Settings", icon: Settings, href: "/settings" },
-              {
-                label: "Audit & Security",
-                icon: ShieldCheck,
-                href: "/audit-logs",
-              },
-            ].map((item) => (
+          <div className="mt-3 space-y-1.5 lg:hidden">
+            {administrationNavigation.map((item) => (
               <button
                 key={item.label}
                 type="button"
@@ -643,60 +921,86 @@ export default function DashboardClient({
 
             <button type="button" onClick={() => void loadSummary()} disabled={refreshing} aria-label="Refresh dashboard" title="Refresh dashboard" className="apple-glass-control apple-press grid size-10 place-items-center rounded-2xl text-slate-600 hover:text-blue-700 disabled:opacity-50 dark:text-slate-300"><RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} /></button>
 
-            <button
-              type="button"
-              disabled
-              aria-label="Notifications will be available in a later phase"
-              className="apple-glass-control relative grid size-10 cursor-not-allowed place-items-center rounded-2xl text-slate-400 dark:text-slate-500"
-            >
-              <Bell className="size-5" />
-            </button>
-
-            <button
-              type="button"
-              aria-label="Toggle color theme"
-              onClick={() =>
-                mounted && setTheme(resolvedTheme === "dark" ? "light" : "dark")
-              }
-              className="apple-glass-control apple-press grid size-10 place-items-center rounded-2xl text-slate-600 dark:text-slate-300"
-            >
-              {mounted && resolvedTheme === "dark" ? (
-                <Sun className="size-5" />
-              ) : (
-                <Moon className="size-5" />
-              )}
-            </button>
-
-            <div className="ml-1 hidden max-w-44 text-right md:block">
-              <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
-                {user.name}
-              </p>
-              <p className="mt-0.5 truncate text-[10px] text-slate-500 dark:text-slate-400">
-                {user.email}
-              </p>
-            </div>
-
-            <div className="grid size-10 place-items-center rounded-2xl bg-gradient-to-br from-slate-800 to-slate-950 text-xs font-black text-white shadow-lg dark:from-blue-500 dark:to-cyan-400">
-              {initials}
-            </div>
-
-            <button
-              type="button"
-              aria-label="Sign out"
-              title="Sign out"
-              disabled={signingOut}
-              onClick={handleSignOut}
-              className="apple-glass-control apple-press grid size-10 place-items-center rounded-2xl text-slate-600 hover:border-rose-200 hover:bg-rose-50/70 hover:text-rose-600 disabled:cursor-wait disabled:opacity-50 dark:text-slate-300 dark:hover:border-rose-400/20 dark:hover:bg-rose-400/10 dark:hover:text-rose-300"
-            >
-              <LogOut className="size-4.5" />
-            </button>
+            <details className="relative">
+              <summary className="apple-glass-control apple-press grid size-10 cursor-pointer list-none place-items-center rounded-2xl text-slate-600 marker:content-none [&::-webkit-details-marker]:hidden dark:text-slate-300">
+                <span className="grid size-8 place-items-center rounded-xl bg-gradient-to-br from-slate-800 to-slate-950 text-[10px] font-black text-white shadow-sm dark:from-blue-500 dark:to-cyan-400">
+                  {initials}
+                </span>
+              </summary>
+              <div className="apple-glass absolute right-0 top-[calc(100%+0.65rem)] z-50 w-64 overflow-hidden rounded-[20px] p-1.5">
+                <div className="border-b border-white/65 px-3 py-2.5 dark:border-white/[.08]">
+                  <p className="truncate text-xs font-black text-slate-950 dark:text-white">
+                    {user.name}
+                  </p>
+                  <p className="mt-0.5 truncate text-[10px] text-slate-500 dark:text-slate-400">
+                    {user.email}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Toggle color theme"
+                  onClick={() =>
+                    mounted &&
+                    setTheme(resolvedTheme === "dark" ? "light" : "dark")
+                  }
+                  className="apple-press mt-1 flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-700 transition hover:bg-white/55 dark:text-slate-200 dark:hover:bg-white/[.06]"
+                >
+                  {mounted && resolvedTheme === "dark" ? (
+                    <Sun className="size-4" />
+                  ) : (
+                    <Moon className="size-4" />
+                  )}
+                  {mounted && resolvedTheme === "dark"
+                    ? "Use light appearance"
+                    : "Use dark appearance"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => router.push("/settings")}
+                  className="apple-press flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-700 transition hover:bg-white/55 dark:text-slate-200 dark:hover:bg-white/[.06]"
+                >
+                  <Settings className="size-4" />
+                  Account settings
+                </button>
+                <div className="mt-1 border-t border-white/65 pt-1 dark:border-white/[.08]">
+                  <button
+                    type="button"
+                    disabled={signingOut}
+                    onClick={handleSignOut}
+                    className="apple-press flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-rose-600 transition hover:bg-rose-50/80 disabled:cursor-wait disabled:opacity-50 dark:text-rose-300 dark:hover:bg-rose-400/10"
+                  >
+                    <LogOut className="size-4" />
+                    {signingOut ? "Signing out…" : "Sign out"}
+                  </button>
+                </div>
+              </div>
+            </details>
           </div>
         </header>
 
         <main className="mx-auto max-w-[1800px] px-4 py-5 sm:px-6 lg:px-8">
-          <motion.section initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }} className="flex flex-col gap-4 border-b border-white/65 pb-4 sm:flex-row sm:items-end sm:justify-between dark:border-white/10">
-            <div><p className="text-[10px] font-black uppercase tracking-[.16em] text-blue-600 dark:text-cyan-300">Operations dashboard</p><h1 className="mt-1 text-2xl font-black tracking-[-.04em] text-slate-950 dark:text-white">{organization.name}</h1><p className="mt-1 text-sm text-slate-500 dark:text-slate-400">One place to track branch attendance, people, cameras, and workstation health.</p></div>
-            <div className={`inline-flex w-fit items-center gap-2 rounded-full px-3 py-2 text-[10px] font-black uppercase tracking-[.12em] ${connected ? "border border-emerald-200 bg-emerald-50/80 text-emerald-700 dark:border-emerald-400/20 dark:bg-emerald-400/10 dark:text-emerald-300" : error ? "border border-rose-200 bg-rose-50/80 text-rose-700 dark:border-rose-400/20 dark:bg-rose-400/10 dark:text-rose-300" : "apple-glass-subtle text-slate-500 dark:text-slate-400"}`}><span className={`relative size-2 rounded-full ${connected ? "status-pulse bg-emerald-500 text-emerald-500" : error ? "bg-rose-500" : "animate-pulse bg-slate-400"}`} />{connected ? "Live data connected" : error ? "Connection issue" : "Checking data"}</div>
+          <motion.section
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3 }}
+            className="flex flex-col gap-2 border-b border-white/65 pb-3 sm:flex-row sm:items-end sm:justify-between dark:border-white/10"
+          >
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-[.16em] text-blue-600 dark:text-cyan-300">
+                Workspace overview
+              </p>
+              <h1 className="mt-1 text-2xl font-black tracking-[-.04em] text-slate-950 dark:text-white">
+                {organization.name}
+              </h1>
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                Today at a glance: people, attendance, and branch availability.
+              </p>
+            </div>
+            <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500">
+              {summary.agentHealth.length
+                ? `${summary.agentHealth.length} branch workstation${summary.agentHealth.length === 1 ? "" : "s"} reporting`
+                : "No workstation reporting yet"}
+            </p>
           </motion.section>
 
           {error && (
@@ -705,33 +1009,104 @@ export default function DashboardClient({
             </div>
           )}
 
-          <section className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {metrics.map((metric, index) => (
-              <MetricCard
-                key={metric.title}
-                {...metric}
-                loading={loading}
-                index={index}
-              />
-            ))}
-          </section>
+          <MetricStrip metrics={metrics} loading={loading} />
 
           <AgentHealthPanel agents={summary.agentHealth} filter={healthFilter} onFilterChange={setHealthFilter} />
 
-          <section className="mt-4 grid gap-4 xl:grid-cols-[1.1fr_.9fr]">
-            <Surface className="overflow-hidden">
-              <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-4 sm:px-5 dark:border-white/10"><div><h2 className="font-black tracking-[-.02em] text-slate-950 dark:text-white">Today&apos;s attendance</h2><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Confirmed events from your branches today.</p></div><div className="grid size-9 place-items-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-300"><UserRoundCheck className="size-4.5" /></div></div>
-              <div className="grid gap-3 p-4 sm:grid-cols-[auto_1fr_auto] sm:items-center sm:px-5"><div className="text-4xl font-black tracking-[-.05em] text-slate-950 dark:text-white">{loading ? "—" : summary.attendanceToday.toLocaleString("en-PH")}</div><p className="text-sm leading-5 text-slate-500 dark:text-slate-400">{summary.attendanceToday === 0 ? "No accepted attendance yet. The count updates when a branch sends an approved recognition event." : "Open the attendance log to review times, branches, and employee records."}</p><button onClick={() => router.push("/attendance")} className="apple-glass-control apple-press inline-flex h-9 items-center justify-center gap-1 rounded-lg px-3 text-xs font-black text-blue-700 dark:text-blue-300">Open attendance<ChevronRight className="size-3.5" /></button></div>
-            </Surface>
-            <Surface className="overflow-hidden">
-              <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-4 sm:px-5 dark:border-white/10"><div><h2 className="font-black tracking-[-.02em] text-slate-950 dark:text-white">Needs attention</h2><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Branches that are offline or have CCTV offline.</p></div><div className={`grid size-9 place-items-center rounded-xl ${attentionAgents.length ? "bg-amber-50 text-amber-600 dark:bg-amber-400/10 dark:text-amber-300" : "bg-emerald-50 text-emerald-600 dark:bg-emerald-400/10 dark:text-emerald-300"}`}>{attentionAgents.length ? <AlertTriangle className="size-4" /> : <Check className="size-4" />}</div></div>
-              <div className="p-4 sm:px-5">{attentionAgents.length ? <div className="space-y-2">{attentionAgents.slice(0, 3).map((agent) => <div key={agent.id} className="flex items-center justify-between gap-3 rounded-xl bg-amber-50/80 px-3 py-2.5 text-xs dark:bg-amber-400/10"><span className="truncate font-black text-amber-800 dark:text-amber-100">{agent.branchName}</span><span className="shrink-0 font-bold text-amber-700 dark:text-amber-200">{agent.status !== "ONLINE" ? agent.status : `${agent.cctvOnline}/${agent.cctvTotal} CCTV`}</span></div>)}</div> : <div className="flex items-center gap-3 rounded-xl bg-emerald-50/80 px-3 py-3 text-sm text-emerald-800 dark:bg-emerald-400/10 dark:text-emerald-100"><Check className="size-4 shrink-0" />All reporting branches look healthy.</div>}<button onClick={() => router.push("/cameras")} className="apple-glass-control apple-press mt-3 inline-flex h-9 items-center gap-1 rounded-lg px-3 text-xs font-black text-slate-700 hover:text-violet-700 dark:text-slate-200">View cameras<ChevronRight className="size-3.5" /></button></div>
-            </Surface>
-          </section>
-
           <Surface className="mt-4 overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-4 py-4 sm:px-5 dark:border-white/10"><div><h2 className="font-black tracking-[-.02em] text-slate-950 dark:text-white">Open a workspace</h2><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Jump directly to the task you need.</p></div><p className="text-[10px] font-bold uppercase tracking-[.13em] text-slate-400">{currentDate || "Philippine business day"}</p></div>
-            <div className="grid divide-y divide-white/60 sm:grid-cols-3 sm:divide-x sm:divide-y-0 dark:divide-white/[.06]">{[{ label: "Employees", detail: "People and face enrollment", icon: Users, href: "/employees" }, { label: "Inventory", detail: "Stock levels and barcode actions", icon: Boxes, href: "/inventory" }, { label: "CCTV monitoring", detail: "Camera health by branch", icon: Video, href: "/cameras" }].map(({ label, detail, icon: Icon, href }) => <button key={label} onClick={() => router.push(href)} className="apple-press group flex items-center gap-3 px-4 py-4 text-left transition hover:bg-white/45 dark:hover:bg-white/[.035]"><div className="apple-glass-subtle grid size-9 place-items-center rounded-xl text-slate-600 transition group-hover:bg-blue-600 group-hover:text-white dark:text-slate-300"><Icon className="size-4" /></div><div className="min-w-0 flex-1"><p className="text-sm font-black">{label}</p><p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">{detail}</p></div><ChevronRight className="size-4 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-blue-600" /></button>)}</div>
+            <div className="grid divide-y divide-white/70 xl:grid-cols-[1.1fr_.9fr] xl:divide-x xl:divide-y-0 dark:divide-white/[.07]">
+              <section className="flex min-h-[132px] flex-col justify-between gap-3 p-4 sm:p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[10px] font-black uppercase tracking-[.14em] text-slate-400 dark:text-slate-500">
+                      Attendance today
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      Confirmed events from your branches.
+                    </p>
+                  </div>
+                  <div className="grid size-8 place-items-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-300">
+                    <UserRoundCheck className="size-4" />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div className="flex items-baseline gap-2">
+                    <p className="text-3xl font-black tracking-[-.05em] text-slate-950 dark:text-white">
+                      {loading
+                        ? "—"
+                        : summary.attendanceToday.toLocaleString("en-PH")}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {summary.attendanceToday === 1
+                        ? "employee present"
+                        : "employees present"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => router.push("/attendance")}
+                    className="apple-glass-control apple-press inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-black text-blue-700 dark:text-blue-300"
+                  >
+                    Attendance
+                    <ChevronRight className="size-3.5" />
+                  </button>
+                </div>
+              </section>
+
+              <section className="flex min-h-[132px] flex-col justify-between gap-3 p-4 sm:p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[10px] font-black uppercase tracking-[.14em] text-slate-400 dark:text-slate-500">
+                      Needs attention
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      Offline workstations or cameras.
+                    </p>
+                  </div>
+                  <div
+                    className={`grid size-8 place-items-center rounded-xl ${
+                      attentionAgents.length
+                        ? "bg-amber-50 text-amber-600 dark:bg-amber-400/10 dark:text-amber-300"
+                        : "bg-emerald-50 text-emerald-600 dark:bg-emerald-400/10 dark:text-emerald-300"
+                    }`}
+                  >
+                    {attentionAgents.length ? (
+                      <AlertTriangle className="size-4" />
+                    ) : (
+                      <Check className="size-4" />
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  {attentionAgents.length ? (
+                    <div className="min-w-0">
+                      <p className="text-sm font-black text-amber-800 dark:text-amber-100">
+                        {attentionAgents.length} branch
+                        {attentionAgents.length === 1 ? "" : "es"} need review
+                      </p>
+                      <p className="mt-0.5 truncate text-xs text-amber-700/80 dark:text-amber-200/80">
+                        {attentionAgents
+                          .slice(0, 2)
+                          .map((agent) => agent.branchName)
+                          .join(", ")}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-sm font-black text-emerald-800 dark:text-emerald-100">
+                      All reporting branches look healthy.
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => router.push("/cameras")}
+                    className="apple-glass-control apple-press inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-black text-slate-700 hover:text-violet-700 dark:text-slate-200"
+                  >
+                    Cameras
+                    <ChevronRight className="size-3.5" />
+                  </button>
+                </div>
+              </section>
+            </div>
           </Surface>
 
           <footer className="mt-5 flex flex-col gap-2 border-t border-slate-200/80 py-5 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between dark:border-white/10"><p>VisionTime operations overview</p><p>{connected ? "Live workspace data" : "Reconnecting to workspace data"}</p></footer>
