@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ElementType, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useState, type ElementType, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
@@ -23,6 +23,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  RefreshCw,
   ScanFace,
   Settings,
   ShieldCheck,
@@ -181,12 +182,15 @@ const emptyDashboard: DashboardData["summary"] = {
 function Surface({
   children,
   className = "",
+  id,
 }: {
   children: ReactNode;
   className?: string;
+  id?: string;
 }) {
   return (
     <div
+      id={id}
       className={`rounded-2xl border border-slate-200/80 bg-white shadow-[0_16px_36px_-30px_rgba(15,23,42,0.38)] dark:border-white/10 dark:bg-slate-900/70 ${className}`}
     >
       {children}
@@ -202,6 +206,7 @@ function MetricCard({
   color,
   loading,
   index,
+  onClick,
 }: {
   title: string;
   value: number;
@@ -210,14 +215,18 @@ function MetricCard({
   color: string;
   loading: boolean;
   index: number;
+  onClick: () => void;
 }) {
   return (
-    <motion.div
+    <motion.button
+      type="button"
+      onClick={onClick}
+      className="group block w-full cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.38, delay: index * 0.06 }}
     >
-      <Surface className="h-full p-4">
+      <Surface className="h-full p-4 transition duration-200 group-hover:-translate-y-0.5 group-hover:border-blue-200 group-hover:shadow-[0_20px_40px_-28px_rgba(37,99,235,.45)] dark:group-hover:border-blue-400/30">
         <div className="flex items-start justify-between gap-4">
           <div
             className={`grid size-9 place-items-center rounded-xl ${color}`}
@@ -244,7 +253,7 @@ function MetricCard({
           </p>
         </div>
       </Surface>
-    </motion.div>
+    </motion.button>
   );
 }
 
@@ -263,36 +272,41 @@ function AgentStatus({ label, value }: { label: string; value: string }) {
   );
 }
 
-function AgentHealthPanel({ agents }: { agents: AgentHealth[] }) {
+type HealthFilter = "all" | "attention";
+
+function AgentHealthPanel({ agents, filter, onFilterChange }: { agents: AgentHealth[]; filter: HealthFilter; onFilterChange: (filter: HealthFilter) => void }) {
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const attentionAgents = agents.filter((agent) => agent.status !== "ONLINE" || agent.cctvOnline < agent.cctvTotal);
+  const visibleAgents = filter === "attention" ? attentionAgents : agents;
   return (
-    <Surface className="mt-4 overflow-hidden">
+    <Surface id="branch-health" className="mt-4 overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-4 py-4 sm:px-5 dark:border-white/10">
         <div>
           <h2 className="font-black tracking-[-0.02em] text-slate-950 dark:text-white">Branch workstation health</h2>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Recognition, USB attendance, and CCTV health by branch.</p>
         </div>
-        <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-          {agents.filter((agent) => agent.status === "ONLINE").length}/{agents.length} online
-        </span>
+        <div className="flex items-center gap-2"><div className="flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-white/10 dark:bg-white/[.035]"><button type="button" onClick={() => onFilterChange("all")} className={`h-7 rounded-md px-2.5 text-[10px] font-black uppercase tracking-wide transition ${filter === "all" ? "bg-white text-slate-900 shadow-sm dark:bg-white/10 dark:text-white" : "text-slate-500 dark:text-slate-400"}`}>All ({agents.length})</button><button type="button" onClick={() => onFilterChange("attention")} className={`h-7 rounded-md px-2.5 text-[10px] font-black uppercase tracking-wide transition ${filter === "attention" ? "bg-amber-400 text-slate-950 shadow-sm" : "text-slate-500 dark:text-slate-400"}`}>Attention ({attentionAgents.length})</button></div><span className="hidden rounded-full bg-emerald-50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-700 md:inline dark:bg-emerald-500/10 dark:text-emerald-300">{agents.filter((agent) => agent.status === "ONLINE").length}/{agents.length} online</span></div>
       </div>
-      {agents.length ? (
+      {visibleAgents.length ? (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[850px] text-left">
             <thead className="bg-slate-50/90 text-[10px] font-black uppercase tracking-[.13em] text-slate-400 dark:bg-white/[.035]">
               <tr><th className="px-5 py-3">Branch</th><th className="px-4 py-3">Recognition</th><th className="px-4 py-3">USB attendance</th><th className="px-4 py-3">CCTV</th><th className="px-4 py-3">Employees</th><th className="px-5 py-3 text-right">Last heartbeat</th></tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-white/[.06]">
-              {agents.map((agent) => <tr key={agent.id} className="transition hover:bg-blue-50/45 dark:hover:bg-blue-400/[.035]">
-                <td className="px-5 py-3"><div className="flex items-center gap-2.5"><span className={`relative size-2 rounded-full ${agent.status === "ONLINE" ? "status-pulse bg-emerald-500 text-emerald-500" : "bg-slate-400"}`} /><div><p className="text-sm font-black text-slate-950 dark:text-white">{agent.branchName}</p><p className="mt-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-400">{agent.status}</p></div></div></td>
+              {visibleAgents.map((agent) => <Fragment key={agent.id}><tr className={`transition hover:bg-blue-50/45 dark:hover:bg-blue-400/[.035] ${expandedId === agent.id ? "bg-blue-50/55 dark:bg-blue-400/[.04]" : ""}`}>
+                <td className="px-5 py-3"><button type="button" onClick={() => setExpandedId((current) => current === agent.id ? null : agent.id)} className="flex w-full items-center gap-2.5 text-left"><span className={`relative size-2 rounded-full ${agent.status === "ONLINE" ? "status-pulse bg-emerald-500 text-emerald-500" : "bg-slate-400"}`} /><div className="min-w-0 flex-1"><p className="truncate text-sm font-black text-slate-950 dark:text-white">{agent.branchName}</p><p className="mt-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-400">{agent.status} · Click for details</p></div><ChevronRight className={`size-4 shrink-0 text-slate-400 transition ${expandedId === agent.id ? "rotate-90 text-blue-600" : ""}`} /></button></td>
                 <td className="px-4 py-3"><AgentStatus label="Service" value={agent.recognition} /></td>
                 <td className="px-4 py-3"><AgentStatus label="Camera" value={agent.usbCamera} /></td>
                 <td className="px-4 py-3"><div className="rounded-xl bg-violet-50 px-3 py-2 dark:bg-violet-400/10"><p className="text-xs font-black text-violet-700 dark:text-violet-200">{agent.cctvOnline}/{agent.cctvTotal} online</p><p className="mt-0.5 text-[10px] text-violet-600/75 dark:text-violet-200/70">MediaMTX {agent.mediaMtx}</p></div></td>
                 <td className="px-4 py-3 text-sm font-black tabular-nums">{agent.employeesSynced}<span className="ml-1 text-[10px] font-medium text-slate-400">synced</span></td>
                 <td className="px-5 py-3 text-right text-xs font-semibold text-slate-500">{heartbeatLabel(agent.lastHeartbeatAt)}</td>
-              </tr>)}
+              </tr>{expandedId === agent.id && <tr><td colSpan={6} className="bg-slate-50/80 px-5 py-3 dark:bg-white/[.025]"><div className="grid gap-2 text-xs sm:grid-cols-3"><div className="rounded-lg bg-white px-3 py-2 dark:bg-white/[.05]"><p className="text-[9px] font-black uppercase tracking-wide text-slate-400">Recognition</p><p className="mt-1 font-bold">{agent.recognition}</p></div><div className="rounded-lg bg-white px-3 py-2 dark:bg-white/[.05]"><p className="text-[9px] font-black uppercase tracking-wide text-slate-400">CCTV monitoring</p><p className="mt-1 font-bold">{agent.cctvOnline} of {agent.cctvTotal} camera{agent.cctvTotal === 1 ? "" : "s"} online</p></div><div className="rounded-lg bg-white px-3 py-2 dark:bg-white/[.05]"><p className="text-[9px] font-black uppercase tracking-wide text-slate-400">Last verified heartbeat</p><p className="mt-1 font-bold">{heartbeatLabel(agent.lastHeartbeatAt)}</p></div></div></td></tr>}</Fragment>)}
             </tbody>
           </table>
         </div>
+      ) : agents.length ? (
+        <div className="p-7 text-center text-sm text-slate-500 dark:text-slate-400"><AlertTriangle className="mx-auto size-5 text-amber-500" /><p className="mt-2 font-bold">No branch needs attention right now.</p><button type="button" onClick={() => onFilterChange("all")} className="mt-2 text-xs font-black text-blue-600 dark:text-cyan-300">Show all branches</button></div>
       ) : (
         <div className="p-6 text-sm text-slate-500 dark:text-slate-400">No branch workstation has been installed yet. Download VisionTime Agent, sign in, select a branch, and choose its USB webcam.</div>
       )}
@@ -470,6 +484,8 @@ export default function DashboardClient({
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState("");
   const [signingOut, setSigningOut] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [healthFilter, setHealthFilter] = useState<HealthFilter>("all");
   const { resolvedTheme, setTheme } = useTheme();
   const router = useRouter();
 
@@ -488,52 +504,34 @@ export default function DashboardClient({
     router.refresh();
   }
 
+  const loadSummary = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const response = await fetch("/api/dashboard/summary", { cache: "no-store" });
+      const result = (await response.json()) as DashboardData | { message?: string };
+      if (!response.ok || !("ok" in result) || !result.ok) throw new Error("Dashboard data is unavailable.");
+      setData(result);
+      setError("");
+    } catch {
+      setError("The dashboard could not reach Neon. Check the API terminal output.");
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+
   useEffect(() => {
     setMounted(true);
-    setCurrentDate(
-      new Intl.DateTimeFormat("en-PH", {
-        dateStyle: "full",
-        timeZone: "Asia/Manila",
-      }).format(new Date()),
-    );
-
-    let active = true;
-
-    async function loadSummary() {
-      try {
-        const response = await fetch("/api/dashboard/summary", {
-          cache: "default",
-        });
-        const result = (await response.json()) as
-          DashboardData | { message?: string };
-
-        if (!response.ok || !("ok" in result) || !result.ok) {
-          throw new Error("Dashboard data is unavailable.");
-        }
-
-        if (active) {
-          setData(result);
-          setError("");
-        }
-      } catch {
-        if (active) {
-          setError(
-            "The dashboard could not reach Neon. Check the API terminal output.",
-          );
-        }
-      }
-    }
-
+    setCurrentDate(new Intl.DateTimeFormat("en-PH", { dateStyle: "full", timeZone: "Asia/Manila" }).format(new Date()));
     void loadSummary();
-
-    return () => {
-      active = false;
-    };
-  }, []);
+  }, [loadSummary]);
 
   const summary = data?.summary ?? emptyDashboard;
   const connected = data?.database.status === "connected";
   const loading = !data && !error;
+  const focusHealth = (filter: HealthFilter) => {
+    setHealthFilter(filter);
+    window.requestAnimationFrame(() => document.getElementById("branch-health")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
 
   const metrics = [
     {
@@ -545,6 +543,7 @@ export default function DashboardClient({
           : "Active employee profiles",
       icon: Users,
       color: "bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-300",
+      onClick: () => router.push("/employees"),
     },
     {
       title: "Present today",
@@ -556,6 +555,7 @@ export default function DashboardClient({
       icon: UserRoundCheck,
       color:
         "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300",
+      onClick: () => router.push("/attendance"),
     },
     {
       title: "Cameras",
@@ -567,6 +567,7 @@ export default function DashboardClient({
       icon: Camera,
       color:
         "bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-300",
+      onClick: () => router.push("/cameras"),
     },
     {
       title: "Workstations online",
@@ -578,6 +579,7 @@ export default function DashboardClient({
       icon: Activity,
       color:
         "bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300",
+      onClick: () => focusHealth("all"),
     },
   ];
   const attentionAgents = summary.agentHealth.filter((agent) => agent.status !== "ONLINE" || agent.cctvOnline < agent.cctvTotal);
@@ -636,6 +638,8 @@ export default function DashboardClient({
                   ? "Connection issue"
                   : "Checking Neon"}
             </div>
+
+            <button type="button" onClick={() => void loadSummary()} disabled={refreshing} aria-label="Refresh dashboard" title="Refresh dashboard" className="grid size-10 place-items-center rounded-2xl border border-slate-200 bg-white text-slate-600 transition hover:border-blue-200 hover:text-blue-700 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"><RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} /></button>
 
             <button
               type="button"
@@ -710,7 +714,7 @@ export default function DashboardClient({
             ))}
           </section>
 
-          <AgentHealthPanel agents={summary.agentHealth} />
+          <AgentHealthPanel agents={summary.agentHealth} filter={healthFilter} onFilterChange={setHealthFilter} />
 
           <section className="mt-4 grid gap-4 xl:grid-cols-[1.1fr_.9fr]">
             <Surface className="overflow-hidden">

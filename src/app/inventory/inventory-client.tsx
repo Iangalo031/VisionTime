@@ -213,6 +213,7 @@ export default function InventoryClient({ organization }: { organization: { name
     <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-[#f7f8fb]/95 backdrop-blur-xl dark:border-white/10 dark:bg-[#070b14]/90">
       <div className="mx-auto flex h-16 max-w-[1800px] items-center gap-3 px-4 sm:px-6 lg:px-8">
         <Link href="/dashboard" className="grid size-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:border-emerald-200 hover:text-emerald-700 dark:border-white/10 dark:bg-white/5"><ArrowLeft className="size-5" /></Link>
+        {data && <form onSubmit={(event) => { event.preventDefault(); void lookupBarcode(manualBarcode); }} className="hidden items-center gap-1 lg:flex"><div className={`relative flex h-10 w-64 items-center rounded-xl border px-3 transition xl:w-72 ${scannerDetected ? "border-emerald-300 bg-emerald-50 dark:border-emerald-400/30 dark:bg-emerald-400/10" : "border-slate-200 bg-white dark:border-white/10 dark:bg-white/5"}`}><ScanBarcode className={`mr-2 size-4 shrink-0 ${scannerDetected ? "text-emerald-600 dark:text-emerald-300" : "text-slate-400"}`} /><input value={manualBarcode} onChange={(event) => setManualBarcode(event.target.value)} placeholder={scannerDetected ? "Barcode received" : "Quick scan barcode"} className="min-w-0 flex-1 bg-transparent text-xs font-semibold outline-none placeholder:text-slate-400" /></div><button type="submit" disabled={busy === "scan" || !manualBarcode.trim()} aria-label="Find scanned item" className="grid size-10 place-items-center rounded-xl bg-emerald-600 text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-500 disabled:opacity-50">{busy === "scan" ? <LoaderCircle className="size-4 animate-spin" /> : <Search className="size-4" />}</button></form>}
         <div className="grid size-10 place-items-center rounded-xl bg-emerald-600 text-white shadow-lg shadow-emerald-500/20"><Boxes className="size-5" /></div>
         <div className="min-w-0 flex-1"><p className="text-sm font-black tracking-[-.02em]">Inventory</p><p className="truncate text-[11px] text-slate-500">{organization.name} · branch stock control</p></div>
         {data && <select value={selectedBranchId} onChange={(event) => { setSelectedBranchId(event.target.value); void load(event.target.value); }} className="h-10 max-w-48 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold shadow-sm dark:border-white/10 dark:bg-slate-900">
@@ -223,32 +224,24 @@ export default function InventoryClient({ organization }: { organization: { name
       </div>
     </header>
 
-    <main className="mx-auto max-w-[1800px] px-4 py-5 sm:px-6 lg:px-8">
-      <section className="flex flex-col gap-3 border-b border-slate-200/80 pb-4 sm:flex-row sm:items-end sm:justify-between dark:border-white/10">
-        <div><p className="text-[10px] font-black uppercase tracking-[.16em] text-emerald-600 dark:text-emerald-300">Inventory workspace</p><h1 className="mt-1 text-2xl font-black tracking-[-.04em]">{currentBranch?.name ?? "Branch"} overview</h1><p className="mt-1 text-sm text-slate-500">Products, stock levels, and fast barcode actions in one view.</p></div>
-        <div className={`inline-flex w-fit items-center gap-2 rounded-full border px-3 py-2 text-[10px] font-black uppercase tracking-[.12em] ${scannerDetected ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/10 dark:text-emerald-200" : "border-slate-200 bg-white text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"}`}><span className={`relative size-2 rounded-full ${scannerDetected ? "status-pulse bg-emerald-500 text-emerald-500" : "bg-slate-400"}`} />{scannerDetected ? "Barcode received" : "USB scanner ready"}</div>
+    <main className="mx-auto max-w-[1800px] px-4 py-3 sm:px-6 lg:px-8">
+      <section className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 pb-3 dark:border-white/10">
+        <div className="flex min-w-0 items-baseline gap-2"><h1 className="truncate text-xl font-black tracking-[-.04em]">{currentBranch?.name ?? "Branch"} inventory</h1><span className="hidden text-xs text-slate-500 sm:inline">{data?.summary.items ?? 0} catalog items</span></div>
+        <div className={`inline-flex w-fit items-center gap-2 rounded-full border px-3 py-1.5 text-[10px] font-black uppercase tracking-[.12em] ${scannerDetected ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/10 dark:text-emerald-200" : "border-slate-200 bg-white text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"}`}><span className={`relative size-2 rounded-full ${scannerDetected ? "status-pulse bg-emerald-500 text-emerald-500" : "bg-slate-400"}`} />{scannerDetected ? "Barcode received" : "Scanner ready"}</div>
       </section>
 
       {notice && <div className={`mt-4 flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${notice.type === "success" ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-400/20 dark:bg-emerald-400/10 dark:text-emerald-200" : "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-400/20 dark:bg-rose-400/10 dark:text-rose-200"}`}><span>{notice.text}</span><button onClick={() => setNotice(null)} aria-label="Dismiss message"><X className="size-4" /></button></div>}
 
-      <section className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="mt-3 grid grid-cols-2 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_10px_25px_-22px_rgba(15,23,42,.35)] sm:grid-cols-4 dark:border-white/10 dark:bg-slate-900/70">
         {[
           { label: "Active items", value: data?.summary.items ?? 0, icon: Boxes, tone: "text-emerald-700 bg-emerald-50 dark:bg-emerald-400/10 dark:text-emerald-300" },
           { label: "Available units", value: number(data?.summary.units ?? 0), icon: PackageCheck, tone: "text-blue-700 bg-blue-50 dark:bg-blue-400/10 dark:text-blue-300" },
           { label: "Needs attention", value: data?.summary.lowStock ?? 0, icon: AlertTriangle, tone: "text-amber-700 bg-amber-50 dark:bg-amber-400/10 dark:text-amber-300" },
           { label: "Stock value", value: money(data?.summary.stockValue ?? 0, currency), icon: ShoppingCart, tone: "text-violet-700 bg-violet-50 dark:bg-violet-400/10 dark:text-violet-300" },
-        ].map(({ label, value, icon: Icon, tone }) => <Surface key={label} className="p-4"><div className="flex items-center gap-3"><div className={`grid size-9 place-items-center rounded-xl ${tone}`}><Icon className="size-4" /></div><div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-wider text-slate-400">{label}</p><p className="mt-0.5 truncate text-xl font-black tracking-[-.03em]">{loading ? "—" : value}</p></div></div></Surface>)}
+        ].map(({ label, value, icon: Icon, tone }, index) => <div key={label} className={`p-3 sm:px-4 ${index > 1 ? "border-t border-slate-100 sm:border-t-0" : ""} ${index % 2 ? "border-l border-slate-100 sm:border-l" : ""} dark:border-white/[.06]`}><div className="flex items-center gap-2.5"><div className={`grid size-8 place-items-center rounded-lg ${tone}`}><Icon className="size-3.5" /></div><div className="min-w-0"><p className="text-[9px] font-black uppercase tracking-wider text-slate-400">{label}</p><p className="mt-0.5 truncate text-lg font-black tracking-[-.03em]">{loading ? "—" : value}</p></div></div></div>)}
       </section>
 
-      <section className="mt-4 rounded-2xl bg-slate-950 p-3 text-white shadow-[0_16px_34px_-26px_rgba(15,23,42,.8)] dark:border dark:border-white/10">
-        <form onSubmit={(event) => { event.preventDefault(); void lookupBarcode(manualBarcode); }} className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="flex shrink-0 items-center gap-2 px-2 text-sm font-black"><div className="grid size-8 place-items-center rounded-lg bg-emerald-400 text-slate-950"><ScanBarcode className="size-4" /></div><span>Quick scan</span></div>
-          <input value={manualBarcode} onChange={(event) => setManualBarcode(event.target.value)} placeholder="Scan a barcode or type it here, then press Enter" className="h-10 min-w-0 flex-1 rounded-xl border border-white/10 bg-white/10 px-4 text-sm outline-none placeholder:text-slate-400 focus:border-emerald-300" />
-          <button disabled={busy === "scan" || !manualBarcode.trim()} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-emerald-400 px-5 text-sm font-black text-slate-950 transition hover:bg-emerald-300 disabled:opacity-50">{busy === "scan" ? <LoaderCircle className="size-4 animate-spin" /> : <Search className="size-4" />}Find item</button>
-        </form>
-      </section>
-
-      <div className="mt-4 flex gap-1 overflow-x-auto border-b border-slate-200/80 pb-px dark:border-white/10">
+      <div className="mt-3 flex gap-1 overflow-x-auto border-b border-slate-200/80 pb-px dark:border-white/10">
         {([
           ["items", "Items", Boxes], ["low", `Low stock (${lowItems.length})`, AlertTriangle],
           ["orders", "Purchase orders", ShoppingCart], ["movements", "Movements", History], ["import", "CSV import", FileUp],
