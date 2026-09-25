@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import {
   Activity,
+  AlertTriangle,
   Bell,
   Boxes,
   Building2,
@@ -16,11 +17,9 @@ import {
   ChevronRight,
   CircleDollarSign,
   Clock3,
-  Database,
   FileBarChart,
   LayoutDashboard,
   Leaf,
-  LockKeyhole,
   LogOut,
   Menu,
   Moon,
@@ -32,7 +31,6 @@ import {
   Users,
   Video,
   X,
-  Zap,
 } from "lucide-react";
 
 type AuthenticatedUser = {
@@ -189,7 +187,7 @@ function Surface({
 }) {
   return (
     <div
-      className={`rounded-3xl border border-slate-200/80 bg-white shadow-[0_18px_55px_-40px_rgba(15,23,42,0.45)] dark:border-white/10 dark:bg-slate-900/70 ${className}`}
+      className={`rounded-2xl border border-slate-200/80 bg-white shadow-[0_16px_36px_-30px_rgba(15,23,42,0.38)] dark:border-white/10 dark:bg-slate-900/70 ${className}`}
     >
       {children}
     </div>
@@ -219,35 +217,40 @@ function MetricCard({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.38, delay: index * 0.06 }}
     >
-      <Surface className="h-full p-5">
+      <Surface className="h-full p-4">
         <div className="flex items-start justify-between gap-4">
           <div
-            className={`grid size-11 place-items-center rounded-2xl ${color}`}
+            className={`grid size-9 place-items-center rounded-xl ${color}`}
           >
             <Icon className="size-5" aria-hidden="true" />
           </div>
-          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500 dark:bg-white/5 dark:text-slate-400">
+          <span className="rounded-full bg-slate-100 px-2 py-1 text-[9px] font-bold uppercase tracking-[0.13em] text-slate-500 dark:bg-white/5 dark:text-slate-400">
             Live
           </span>
         </div>
-        <div className="mt-7">
-          <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
+        <div className="mt-4">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
             {title}
           </p>
           {loading ? (
             <div className="mt-2 h-10 w-20 animate-pulse rounded-xl bg-slate-100 dark:bg-white/5" />
           ) : (
-            <p className="mt-1 text-4xl font-semibold tracking-[-0.045em] text-slate-950 dark:text-white">
+            <p className="mt-1 text-3xl font-semibold tracking-[-0.045em] text-slate-950 dark:text-white">
               {value.toLocaleString("en-PH")}
             </p>
           )}
-          <p className="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
+          <p className="mt-1.5 text-[11px] leading-4 text-slate-500 dark:text-slate-400">
             {description}
           </p>
         </div>
       </Surface>
     </motion.div>
   );
+}
+
+function heartbeatLabel(value: string | null) {
+  if (!value) return "No heartbeat";
+  return new Intl.DateTimeFormat("en-PH", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
 }
 
 function AgentStatus({ label, value }: { label: string; value: string }) {
@@ -262,38 +265,33 @@ function AgentStatus({ label, value }: { label: string; value: string }) {
 
 function AgentHealthPanel({ agents }: { agents: AgentHealth[] }) {
   return (
-    <Surface className="mt-6 overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-5 py-5 sm:px-6 dark:border-white/10">
+    <Surface className="mt-4 overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-4 py-4 sm:px-5 dark:border-white/10">
         <div>
-          <h2 className="font-bold tracking-[-0.02em] text-slate-950 dark:text-white">Branch workstation health</h2>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">VisionTime Agent v3 keeps USB attendance and CCTV monitoring separate.</p>
+          <h2 className="font-black tracking-[-0.02em] text-slate-950 dark:text-white">Branch workstation health</h2>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Recognition, USB attendance, and CCTV health by branch.</p>
         </div>
         <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
           {agents.filter((agent) => agent.status === "ONLINE").length}/{agents.length} online
         </span>
       </div>
       {agents.length ? (
-        <div className="grid gap-4 p-5 sm:p-6 xl:grid-cols-2">
-          {agents.map((agent) => (
-            <div key={agent.id} className="rounded-3xl border border-slate-200/80 p-4 dark:border-white/10">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-black text-slate-950 dark:text-white">{agent.branchName}</p>
-                  <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">Managed branch workstation</p>
-                </div>
-                <span className={agent.status === "ONLINE" ? "rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-black tracking-[0.12em] text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300" : "rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-black tracking-[0.12em] text-slate-600 dark:bg-white/5 dark:text-slate-300"}>{agent.status}</span>
-              </div>
-              <div className="mt-4 grid gap-2 sm:grid-cols-3">
-                <AgentStatus label="Recognition" value={agent.recognition} />
-                <AgentStatus label="MediaMTX" value={agent.mediaMtx} />
-                <AgentStatus label="USB Camera" value={agent.usbCamera} />
-              </div>
-              <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                <span className="rounded-xl bg-blue-50 px-3 py-2 font-bold text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">{agent.employeesSynced} employees synced</span>
-                <span className="rounded-xl bg-violet-50 px-3 py-2 font-bold text-violet-700 dark:bg-violet-500/10 dark:text-violet-300">{agent.cctvOnline}/{agent.cctvTotal} CCTV online</span>
-              </div>
-            </div>
-          ))}
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[850px] text-left">
+            <thead className="bg-slate-50/90 text-[10px] font-black uppercase tracking-[.13em] text-slate-400 dark:bg-white/[.035]">
+              <tr><th className="px-5 py-3">Branch</th><th className="px-4 py-3">Recognition</th><th className="px-4 py-3">USB attendance</th><th className="px-4 py-3">CCTV</th><th className="px-4 py-3">Employees</th><th className="px-5 py-3 text-right">Last heartbeat</th></tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-white/[.06]">
+              {agents.map((agent) => <tr key={agent.id} className="transition hover:bg-blue-50/45 dark:hover:bg-blue-400/[.035]">
+                <td className="px-5 py-3"><div className="flex items-center gap-2.5"><span className={`relative size-2 rounded-full ${agent.status === "ONLINE" ? "status-pulse bg-emerald-500 text-emerald-500" : "bg-slate-400"}`} /><div><p className="text-sm font-black text-slate-950 dark:text-white">{agent.branchName}</p><p className="mt-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-400">{agent.status}</p></div></div></td>
+                <td className="px-4 py-3"><AgentStatus label="Service" value={agent.recognition} /></td>
+                <td className="px-4 py-3"><AgentStatus label="Camera" value={agent.usbCamera} /></td>
+                <td className="px-4 py-3"><div className="rounded-xl bg-violet-50 px-3 py-2 dark:bg-violet-400/10"><p className="text-xs font-black text-violet-700 dark:text-violet-200">{agent.cctvOnline}/{agent.cctvTotal} online</p><p className="mt-0.5 text-[10px] text-violet-600/75 dark:text-violet-200/70">MediaMTX {agent.mediaMtx}</p></div></td>
+                <td className="px-4 py-3 text-sm font-black tabular-nums">{agent.employeesSynced}<span className="ml-1 text-[10px] font-medium text-slate-400">synced</span></td>
+                <td className="px-5 py-3 text-right text-xs font-semibold text-slate-500">{heartbeatLabel(agent.lastHeartbeatAt)}</td>
+              </tr>)}
+            </tbody>
+          </table>
         </div>
       ) : (
         <div className="p-6 text-sm text-slate-500 dark:text-slate-400">No branch workstation has been installed yet. Download VisionTime Agent, sign in, select a branch, and choose its USB webcam.</div>
@@ -328,17 +326,17 @@ function Sidebar({
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col overflow-hidden border-r border-slate-200/80 bg-white transition-transform duration-300 dark:border-white/10 dark:bg-[#090e19] lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col overflow-hidden border-r border-slate-200/80 bg-white transition-transform duration-300 dark:border-white/10 dark:bg-[#090e19] lg:w-20 lg:translate-x-0 ${
           open ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="flex h-20 items-center justify-between border-b border-slate-200/80 px-6 dark:border-white/10">
+        <div className="flex h-16 items-center justify-between border-b border-slate-200/80 px-6 dark:border-white/10 lg:px-4">
           <div className="flex items-center gap-3">
             <div className="relative grid size-11 place-items-center overflow-hidden rounded-2xl bg-gradient-to-br from-blue-600 via-blue-600 to-cyan-400 text-white shadow-lg shadow-blue-500/20">
               <ScanFace className="size-6" aria-hidden="true" />
               <div className="absolute inset-x-2 top-1/2 h-px bg-cyan-100/70" />
             </div>
-            <div>
+            <div className="lg:hidden">
               <p className="text-lg font-black tracking-[-0.04em] text-slate-950 dark:text-white">
                 VisionTime
               </p>
@@ -357,8 +355,8 @@ function Sidebar({
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-4 py-6" aria-label="Primary">
-          <p className="px-3 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
+        <nav className="flex-1 overflow-y-auto px-4 py-4 lg:px-3" aria-label="Primary">
+          <p className="px-3 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400 lg:hidden">
             Workspace
           </p>
           <div className="mt-3 space-y-1.5">
@@ -381,7 +379,7 @@ function Sidebar({
                         }
                       : undefined
                   }
-                  className={`group flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-semibold transition ${
+                  className={`group flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-semibold transition lg:justify-center ${
                     item.current
                       ? "bg-blue-600 text-white shadow-lg shadow-blue-600/20"
                       : item.active
@@ -390,11 +388,11 @@ function Sidebar({
                   }`}
                 >
                   <Icon className="size-5 shrink-0" aria-hidden="true" />
-                  <span className="flex-1">{item.label}</span>
+                  <span className="flex-1 lg:hidden">{item.label}</span>
                   {item.active ? (
-                    <ChevronRight className="size-4" aria-hidden="true" />
+                    <ChevronRight className="size-4 lg:hidden" aria-hidden="true" />
                   ) : (
-                    <span className="text-[9px] font-bold uppercase tracking-wider">
+                    <span className="text-[9px] font-bold uppercase tracking-wider lg:hidden">
                       {item.phase}
                     </span>
                   )}
@@ -403,7 +401,7 @@ function Sidebar({
             })}
           </div>
 
-          <p className="mt-8 px-3 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
+          <p className="mt-8 px-3 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400 lg:hidden">
             Administration
           </p>
           <div className="mt-3 space-y-1.5">
@@ -422,17 +420,17 @@ function Sidebar({
                   onClose();
                   onNavigate(item.href);
                 }}
-                className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-semibold text-slate-700 transition hover:bg-violet-50 hover:text-violet-700 dark:text-slate-200 dark:hover:bg-violet-400/10 dark:hover:text-violet-300"
+                className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-semibold text-slate-700 transition hover:bg-violet-50 hover:text-violet-700 lg:justify-center dark:text-slate-200 dark:hover:bg-violet-400/10 dark:hover:text-violet-300"
               >
                 <item.icon className="size-5" aria-hidden="true" />
-                <span className="flex-1">{item.label}</span>
-                <ChevronRight className="size-4" aria-hidden="true" />
+                <span className="flex-1 lg:hidden">{item.label}</span>
+                <ChevronRight className="size-4 lg:hidden" aria-hidden="true" />
               </button>
             ))}
           </div>
         </nav>
 
-        <div className="border-t border-slate-200/80 p-4 dark:border-white/10">
+        <div className="border-t border-slate-200/80 p-4 dark:border-white/10 lg:hidden">
           <div className="rounded-2xl bg-slate-950 p-4 text-white dark:bg-white/[0.06]">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -582,6 +580,7 @@ export default function DashboardClient({
         "bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300",
     },
   ];
+  const attentionAgents = summary.agentHealth.filter((agent) => agent.status !== "ONLINE" || agent.cctvOnline < agent.cctvTotal);
 
   return (
     <div className="min-h-screen bg-[#f6f8fc] text-slate-900 dark:bg-[#070b14] dark:text-slate-100">
@@ -592,8 +591,8 @@ export default function DashboardClient({
         onlineAgents={summary.onlineAgents}
       />
 
-      <div className="lg:pl-72">
-        <header className="sticky top-0 z-30 flex h-20 items-center border-b border-slate-200/80 bg-[#f6f8fc]/85 px-4 backdrop-blur-xl sm:px-6 lg:px-8 dark:border-white/10 dark:bg-[#070b14]/80">
+      <div className="lg:pl-20">
+        <header className="sticky top-0 z-30 flex h-16 items-center border-b border-slate-200/80 bg-[#f6f8fc]/90 px-4 backdrop-blur-xl sm:px-6 lg:px-8 dark:border-white/10 dark:bg-[#070b14]/90">
           <button
             type="button"
             aria-label="Open navigation"
@@ -688,53 +687,10 @@ export default function DashboardClient({
           </div>
         </header>
 
-        <main className="mx-auto max-w-[1600px] px-4 py-7 sm:px-6 lg:px-8 lg:py-9">
-          <motion.section
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.42 }}
-            className="relative overflow-hidden rounded-[2rem] bg-slate-950 p-6 text-white shadow-[0_30px_80px_-38px_rgba(15,23,42,0.75)] sm:p-8 lg:p-10 dark:border dark:border-white/10"
-          >
-            <div className="absolute -right-24 -top-28 size-80 rounded-full bg-blue-600/30 blur-3xl" />
-            <div className="absolute -bottom-32 right-1/4 size-72 rounded-full bg-cyan-400/15 blur-3xl" />
-            <div className="relative grid gap-8 lg:grid-cols-[1fr_auto] lg:items-end">
-              <div>
-                <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-cyan-200">
-                  <Zap className="size-3.5" />
-                  VisionTime Agent v3
-                </div>
-                <h1 className="mt-5 max-w-3xl text-3xl font-semibold tracking-[-0.045em] sm:text-4xl lg:text-5xl">
-                  {organization.name} is ready for branch operations.
-                </h1>
-                <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-300 sm:text-base">
-                  Each branch workstation reports its edge status, USB
-                  attendance recognition, employee sync, and CCTV monitoring
-                  health automatically.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 sm:flex">
-                <div className="rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 backdrop-blur">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
-                    Companies
-                  </p>
-                  <p className="mt-1 text-2xl font-semibold">
-                    {summary.companies}
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 backdrop-blur">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
-                    Schema
-                  </p>
-                  <p className="mt-1 text-2xl font-semibold">
-                    {data?.database.tableCount ?? "—"}
-                    <span className="ml-1 text-xs font-medium text-slate-400">
-                      tables
-                    </span>
-                  </p>
-                </div>
-              </div>
-            </div>
+        <main className="mx-auto max-w-[1800px] px-4 py-5 sm:px-6 lg:px-8">
+          <motion.section initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }} className="flex flex-col gap-4 border-b border-slate-200/80 pb-4 sm:flex-row sm:items-end sm:justify-between dark:border-white/10">
+            <div><p className="text-[10px] font-black uppercase tracking-[.16em] text-blue-600 dark:text-cyan-300">Operations dashboard</p><h1 className="mt-1 text-2xl font-black tracking-[-.04em] text-slate-950 dark:text-white">{organization.name}</h1><p className="mt-1 text-sm text-slate-500 dark:text-slate-400">One place to track branch attendance, people, cameras, and workstation health.</p></div>
+            <div className={`inline-flex w-fit items-center gap-2 rounded-full border px-3 py-2 text-[10px] font-black uppercase tracking-[.12em] ${connected ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-400/20 dark:bg-emerald-400/10 dark:text-emerald-300" : error ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-400/20 dark:bg-rose-400/10 dark:text-rose-300" : "border-slate-200 bg-white text-slate-500 dark:border-white/10 dark:bg-white/5 dark:text-slate-400"}`}><span className={`relative size-2 rounded-full ${connected ? "status-pulse bg-emerald-500 text-emerald-500" : error ? "bg-rose-500" : "animate-pulse bg-slate-400"}`} />{connected ? "Live data connected" : error ? "Connection issue" : "Checking data"}</div>
           </motion.section>
 
           {error && (
@@ -743,7 +699,7 @@ export default function DashboardClient({
             </div>
           )}
 
-          <section className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <section className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {metrics.map((metric, index) => (
               <MetricCard
                 key={metric.title}
@@ -756,173 +712,23 @@ export default function DashboardClient({
 
           <AgentHealthPanel agents={summary.agentHealth} />
 
-          <section className="mt-6 grid gap-6 xl:grid-cols-[1.4fr_1fr]">
+          <section className="mt-4 grid gap-4 xl:grid-cols-[1.1fr_.9fr]">
             <Surface className="overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-5 py-5 sm:px-6 dark:border-white/10">
-                <div>
-                  <h2 className="font-bold tracking-[-0.02em] text-slate-950 dark:text-white">
-                    Today&apos;s attendance
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Accepted recognition and manual events for the Philippine
-                    day
-                  </p>
-                </div>
-                <span className="rounded-full bg-blue-50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">
-                  Real database data
-                </span>
-              </div>
-
-              <div className="grid min-h-72 place-items-center p-6 text-center">
-                <div className="max-w-md">
-                  <div className="mx-auto grid size-16 place-items-center rounded-3xl bg-slate-100 text-slate-400 dark:bg-white/5 dark:text-slate-500">
-                    <UserRoundCheck className="size-8" />
-                  </div>
-                  <h3 className="mt-5 text-lg font-bold text-slate-950 dark:text-white">
-                    {summary.attendanceToday === 0
-                      ? "No attendance events yet"
-                      : `${summary.attendanceToday} employees detected today`}
-                  </h3>
-                  <p className="mt-2 text-sm leading-6 text-slate-500 dark:text-slate-400">
-                    {summary.attendanceToday === 0
-                      ? "This area will populate after employees are enrolled and the local recognition worker starts sending accepted events."
-                      : "Open Attendance for the detailed, branch-filtered event records."}
-                  </p>
-                </div>
-              </div>
+              <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-4 sm:px-5 dark:border-white/10"><div><h2 className="font-black tracking-[-.02em] text-slate-950 dark:text-white">Today&apos;s attendance</h2><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Confirmed events from your branches today.</p></div><div className="grid size-9 place-items-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-300"><UserRoundCheck className="size-4.5" /></div></div>
+              <div className="grid gap-3 p-4 sm:grid-cols-[auto_1fr_auto] sm:items-center sm:px-5"><div className="text-4xl font-black tracking-[-.05em] text-slate-950 dark:text-white">{loading ? "—" : summary.attendanceToday.toLocaleString("en-PH")}</div><p className="text-sm leading-5 text-slate-500 dark:text-slate-400">{summary.attendanceToday === 0 ? "No accepted attendance yet. The count updates when a branch sends an approved recognition event." : "Open the attendance log to review times, branches, and employee records."}</p><button onClick={() => router.push("/attendance")} className="inline-flex h-9 items-center justify-center gap-1 rounded-lg border border-blue-200 bg-white px-3 text-xs font-black text-blue-700 transition hover:bg-blue-50 dark:border-blue-400/20 dark:bg-transparent dark:text-blue-300">Open attendance<ChevronRight className="size-3.5" /></button></div>
             </Surface>
-
-            <Surface className="p-5 sm:p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="font-bold tracking-[-0.02em] text-slate-950 dark:text-white">
-                    System readiness
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Current implementation status
-                  </p>
-                </div>
-                <div className="grid size-10 place-items-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300">
-                  <ShieldCheck className="size-5" />
-                </div>
-              </div>
-
-              <div className="mt-6 space-y-3">
-                {[
-                  {
-                    title: "Neon PostgreSQL",
-                    detail: connected
-                      ? `${data?.database.tableCount} tables · ${data?.database.permissionCount} permissions`
-                      : "Checking database connection",
-                    done: connected,
-                  },
-                  {
-                    title: "Responsive UI foundation",
-                    detail: "Branch, attendance, camera, and health pages",
-                    done: true,
-                  },
-                  {
-                    title: "Authentication",
-                    detail: "Secure VisionTime account sessions",
-                    done: true,
-                  },
-                  {
-                    title: "Local recognition worker",
-                    detail: summary.onlineAgents > 0 ? "USB attendance and cloud health reporting" : "Install a VisionTime Agent at a branch",
-                    done: summary.onlineAgents > 0,
-                  },
-                ].map((item) => (
-                  <div
-                    key={item.title}
-                    className="flex items-start gap-3 rounded-2xl border border-slate-200/80 p-3.5 dark:border-white/10"
-                  >
-                    <div
-                      className={`mt-0.5 grid size-7 shrink-0 place-items-center rounded-full ${
-                        item.done
-                          ? "bg-emerald-500 text-white"
-                          : "bg-slate-100 text-slate-400 dark:bg-white/5 dark:text-slate-500"
-                      }`}
-                    >
-                      {item.done ? (
-                        <Check className="size-4" />
-                      ) : (
-                        <LockKeyhole className="size-3.5" />
-                      )}
-                    </div>
-                    <div>
-                      <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                        {item.title}
-                      </p>
-                      <p className="mt-0.5 text-xs leading-5 text-slate-500 dark:text-slate-400">
-                        {item.detail}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
+            <Surface className="overflow-hidden">
+              <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-4 sm:px-5 dark:border-white/10"><div><h2 className="font-black tracking-[-.02em] text-slate-950 dark:text-white">Needs attention</h2><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Branches that are offline or have CCTV offline.</p></div><div className={`grid size-9 place-items-center rounded-xl ${attentionAgents.length ? "bg-amber-50 text-amber-600 dark:bg-amber-400/10 dark:text-amber-300" : "bg-emerald-50 text-emerald-600 dark:bg-emerald-400/10 dark:text-emerald-300"}`}>{attentionAgents.length ? <AlertTriangle className="size-4" /> : <Check className="size-4" />}</div></div>
+              <div className="p-4 sm:px-5">{attentionAgents.length ? <div className="space-y-2">{attentionAgents.slice(0, 3).map((agent) => <div key={agent.id} className="flex items-center justify-between gap-3 rounded-xl bg-amber-50 px-3 py-2.5 text-xs dark:bg-amber-400/10"><span className="truncate font-black text-amber-800 dark:text-amber-100">{agent.branchName}</span><span className="shrink-0 font-bold text-amber-700 dark:text-amber-200">{agent.status !== "ONLINE" ? agent.status : `${agent.cctvOnline}/${agent.cctvTotal} CCTV`}</span></div>)}</div> : <div className="flex items-center gap-3 rounded-xl bg-emerald-50 px-3 py-3 text-sm text-emerald-800 dark:bg-emerald-400/10 dark:text-emerald-100"><Check className="size-4 shrink-0" />All reporting branches look healthy.</div>}<button onClick={() => router.push("/cameras")} className="mt-3 inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-xs font-black text-slate-700 transition hover:border-violet-200 hover:text-violet-700 dark:border-white/10 dark:bg-white/5 dark:text-slate-200">View cameras<ChevronRight className="size-3.5" /></button></div>
             </Surface>
           </section>
 
-          <section className="mt-6 grid gap-6 lg:grid-cols-3">
-            <Surface className="p-5 sm:p-6 lg:col-span-2">
-              <div className="flex items-center gap-3">
-                <div className="grid size-11 place-items-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-300">
-                  <Database className="size-5" />
-                </div>
-                <div>
-                  <h2 className="font-bold text-slate-950 dark:text-white">
-                    Data foundation
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Your empty database is ready for real company records
-                  </p>
-                </div>
-              </div>
+          <Surface className="mt-4 overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-4 py-4 sm:px-5 dark:border-white/10"><div><h2 className="font-black tracking-[-.02em] text-slate-950 dark:text-white">Open a workspace</h2><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Jump directly to the task you need.</p></div><p className="text-[10px] font-bold uppercase tracking-[.13em] text-slate-400">{currentDate || "Philippine business day"}</p></div>
+            <div className="grid divide-y divide-slate-100 sm:grid-cols-3 sm:divide-x sm:divide-y-0 dark:divide-white/[.06]">{[{ label: "Employees", detail: "People and face enrollment", icon: Users, href: "/employees" }, { label: "Inventory", detail: "Stock levels and barcode actions", icon: Boxes, href: "/inventory" }, { label: "CCTV monitoring", detail: "Camera health by branch", icon: Video, href: "/cameras" }].map(({ label, detail, icon: Icon, href }) => <button key={label} onClick={() => router.push(href)} className="group flex items-center gap-3 px-4 py-4 text-left transition hover:bg-slate-50 dark:hover:bg-white/[.035]"><div className="grid size-9 place-items-center rounded-xl bg-slate-100 text-slate-600 transition group-hover:bg-blue-600 group-hover:text-white dark:bg-white/5 dark:text-slate-300"><Icon className="size-4" /></div><div className="min-w-0 flex-1"><p className="text-sm font-black">{label}</p><p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">{detail}</p></div><ChevronRight className="size-4 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-blue-600" /></button>)}</div>
+          </Surface>
 
-              <div className="mt-6 grid gap-3 sm:grid-cols-3">
-                {[
-                  ["Tables", data?.database.tableCount ?? "—"],
-                  ["Permissions", data?.database.permissionCount ?? "—"],
-                  ["Connection", connected ? "Secure" : "Checking"],
-                ].map(([label, value]) => (
-                  <div
-                    key={label}
-                    className="rounded-2xl bg-slate-50 p-4 dark:bg-white/[0.04]"
-                  >
-                    <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
-                      {label}
-                    </p>
-                    <p className="mt-2 text-xl font-bold text-slate-950 dark:text-white">
-                      {value}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </Surface>
-
-            <Surface className="relative overflow-hidden bg-gradient-to-br from-blue-600 to-blue-700 p-5 text-white sm:p-6 dark:border-blue-400/20 dark:bg-none">
-              <div className="absolute -right-10 -top-10 size-40 rounded-full bg-cyan-300/20 blur-2xl" />
-              <div className="relative">
-                <ScanFace className="size-8 text-cyan-200" />
-                <h2 className="mt-8 text-xl font-bold tracking-[-0.03em]">
-                  Next: secure sign-in
-                </h2>
-                <p className="mt-2 text-sm leading-6 text-blue-100">
-                  Authentication comes before company and employee management so
-                  every protected action has a verified user.
-                </p>
-                <div className="mt-6 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-cyan-100">
-                  Phase 1 milestone
-                  <ChevronRight className="size-4" />
-                </div>
-              </div>
-            </Surface>
-          </section>
-
-          <footer className="mt-8 flex flex-col gap-2 border-t border-slate-200/80 py-6 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between dark:border-white/10">
-            <p>VisionTime local development environment</p>
-            <p>Database secrets remain server-side</p>
-          </footer>
+          <footer className="mt-5 flex flex-col gap-2 border-t border-slate-200/80 py-5 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between dark:border-white/10"><p>VisionTime operations overview</p><p>{connected ? "Live workspace data" : "Reconnecting to workspace data"}</p></footer>
         </main>
       </div>
     </div>

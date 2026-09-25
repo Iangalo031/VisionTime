@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   AlertTriangle, ArrowLeft, Boxes, Check, Download, FileUp, History, LoaderCircle,
-  PackageCheck, PackagePlus, Pencil, Plus, RefreshCw, ScanBarcode, Search,
-  ShoppingCart, Upload, UserRoundCheck, Copy, Trash2, X,
+  PackageCheck, Plus, RefreshCw, ScanBarcode, Search,
+  ShoppingCart, Upload, UserRoundCheck, Copy, X, ChevronLeft,
+  ChevronRight, MoreHorizontal, CircleAlert,
 } from "lucide-react";
 import { inventoryCsvHeader } from "@/lib/inventory";
 import BranchBroadcastControl from "./branch-broadcast-control";
-import BulkManualOrder, { ItemPhoto, PhotoUpload } from "./bulk-manual-order";
+import BulkManualOrder, { PhotoUpload } from "./bulk-manual-order";
 
 type Branch = { id: string; code: string; name: string };
 type Item = {
@@ -45,6 +46,7 @@ type InventoryData = {
 };
 type Tab = "items" | "low" | "orders" | "movements" | "import" | "access";
 type Notice = { type: "success" | "error"; text: string } | null;
+const ITEMS_PER_PAGE = 25;
 
 function number(value: number) {
   return new Intl.NumberFormat("en-PH", { maximumFractionDigits: 4 }).format(value);
@@ -59,7 +61,14 @@ function when(value: string) {
 }
 
 function Surface({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-3xl border border-slate-200 bg-white shadow-[0_20px_55px_-44px_rgba(15,23,42,.5)] dark:border-white/10 dark:bg-slate-900/70 ${className}`}>{children}</section>;
+  return <section className={`rounded-2xl border border-slate-200/90 bg-white shadow-[0_14px_34px_-28px_rgba(15,23,42,.35)] dark:border-white/10 dark:bg-slate-900/70 ${className}`}>{children}</section>;
+}
+
+function CatalogThumbnail({ item }: { item: Item }) {
+  const [failed, setFailed] = useState(false);
+  const initials = item.name.trim().slice(0, 2).toUpperCase() || "IT";
+  if (!item.imageUrl || failed) return <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-emerald-50 to-teal-100 text-[10px] font-black text-emerald-700 dark:from-emerald-400/15 dark:to-teal-400/10 dark:text-emerald-200">{initials}</div>;
+  return <img src={item.imageUrl} alt="" onError={() => setFailed(true)} className="size-10 shrink-0 rounded-xl border border-slate-100 bg-white object-cover p-0.5 dark:border-white/10" />;
 }
 
 async function readPayload(response: Response) {
@@ -84,6 +93,7 @@ export default function InventoryClient({ organization }: { organization: { name
   const [stockItem, setStockItem] = useState<{ item: Item; source: "MANUAL" | "BARCODE" } | null>(null);
   const [scannerDetected, setScannerDetected] = useState(false);
   const [manualBarcode, setManualBarcode] = useState("");
+  const [itemPage, setItemPage] = useState(1);
   const [selectedLow, setSelectedLow] = useState<Set<string>>(new Set());
   const [supplierName, setSupplierName] = useState("");
   const [orderNote, setOrderNote] = useState("");
@@ -188,75 +198,96 @@ export default function InventoryClient({ organization }: { organization: { name
     const needle = search.trim().toLowerCase();
     return (data?.items ?? []).filter((item) => !needle || [item.name, item.sku, item.barcode ?? "", item.category ?? ""].some((value) => value.toLowerCase().includes(needle)));
   }, [data?.items, search]);
+  const itemPageCount = Math.max(1, Math.ceil(filteredItems.length / ITEMS_PER_PAGE));
+  const visibleItems = useMemo(() => {
+    const start = (Math.min(itemPage, itemPageCount) - 1) * ITEMS_PER_PAGE;
+    return filteredItems.slice(start, start + ITEMS_PER_PAGE);
+  }, [filteredItems, itemPage, itemPageCount]);
   const lowItems = useMemo(() => (data?.items ?? []).filter((item) => item.active && item.stockStatus !== "OK"), [data?.items]);
   const currentBranch = data?.branches.find((branch) => branch.id === selectedBranchId);
   const currency = data?.organization.currency ?? organization.currency;
 
-  return <div className="min-h-screen bg-[#f6f8fc] text-slate-900 dark:bg-[#070b14] dark:text-slate-100">
-    <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-[#f6f8fc]/90 backdrop-blur-xl dark:border-white/10 dark:bg-[#070b14]/85">
-      <div className="mx-auto flex h-20 max-w-[1600px] items-center gap-3 px-4 sm:px-6 lg:px-8">
-        <Link href="/dashboard" className="grid size-10 place-items-center rounded-xl border border-slate-200 bg-white dark:border-white/10 dark:bg-white/5"><ArrowLeft className="size-5" /></Link>
-        <div className="grid size-11 place-items-center rounded-2xl bg-emerald-600 text-white shadow-lg shadow-emerald-500/20"><Boxes className="size-5" /></div>
-        <div className="min-w-0 flex-1"><p className="font-black">Inventory</p><p className="truncate text-xs text-slate-500">{organization.name} · Multi-branch stock control</p></div>
-        {data && <select value={selectedBranchId} onChange={(event) => { setSelectedBranchId(event.target.value); void load(event.target.value); }} className="h-10 max-w-48 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold dark:border-white/10 dark:bg-slate-900">
+  useEffect(() => { setItemPage(1); }, [search, selectedBranchId]);
+
+  return <div className="min-h-screen bg-[#f7f8fb] text-slate-900 dark:bg-[#070b14] dark:text-slate-100">
+    <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-[#f7f8fb]/95 backdrop-blur-xl dark:border-white/10 dark:bg-[#070b14]/90">
+      <div className="mx-auto flex h-16 max-w-[1800px] items-center gap-3 px-4 sm:px-6 lg:px-8">
+        <Link href="/dashboard" className="grid size-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:border-emerald-200 hover:text-emerald-700 dark:border-white/10 dark:bg-white/5"><ArrowLeft className="size-5" /></Link>
+        <div className="grid size-10 place-items-center rounded-xl bg-emerald-600 text-white shadow-lg shadow-emerald-500/20"><Boxes className="size-5" /></div>
+        <div className="min-w-0 flex-1"><p className="text-sm font-black tracking-[-.02em]">Inventory</p><p className="truncate text-[11px] text-slate-500">{organization.name} · branch stock control</p></div>
+        {data && <select value={selectedBranchId} onChange={(event) => { setSelectedBranchId(event.target.value); void load(event.target.value); }} className="h-10 max-w-48 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold shadow-sm dark:border-white/10 dark:bg-slate-900">
           {data.branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
         </select>}
         {data && <BranchBroadcastControl branchId={selectedBranchId} branchName={currentBranch?.name ?? "selected branch"} enabled={data.capabilities.broadcast} />}
-        <button onClick={() => void load(selectedBranchId)} aria-label="Refresh inventory" className="grid size-10 place-items-center rounded-xl border border-slate-200 bg-white dark:border-white/10 dark:bg-white/5"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button>
+        <button onClick={() => void load(selectedBranchId)} aria-label="Refresh inventory" className="grid size-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-emerald-200 hover:text-emerald-700 dark:border-white/10 dark:bg-white/5"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button>
       </div>
     </header>
 
-    <main className="mx-auto max-w-[1600px] px-4 py-7 sm:px-6 lg:px-8">
-      <section className="relative overflow-hidden rounded-[2rem] bg-slate-950 p-6 text-white sm:p-8">
-        <div className="absolute -right-24 -top-24 size-72 rounded-full bg-emerald-500/25 blur-3xl" />
-        <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-          <div><p className="text-xs font-black uppercase tracking-[.18em] text-emerald-300">Inventory Module 1.0</p><h1 className="mt-3 text-3xl font-semibold tracking-[-.045em] sm:text-4xl">Know what every branch has—and what it needs next.</h1><p className="mt-3 max-w-3xl text-sm leading-6 text-slate-300">Company-wide item catalog, branch-isolated stock, barcode-assisted movements, CSV import, and reorder suggestions for {currentBranch?.name ?? "your branch"}.</p></div>
-          <div className={`rounded-2xl border px-4 py-3 ${scannerDetected ? "border-emerald-300/50 bg-emerald-400/15" : "border-white/10 bg-white/[.06]"}`}><div className="flex items-center gap-2"><ScanBarcode className="size-5 text-emerald-300" /><span className="text-xs font-black">{scannerDetected ? "Scanner detected" : "USB scanner ready"}</span></div><p className="mt-1 text-[10px] text-slate-400">Keyboard-wedge · barcode + Enter</p></div>
-        </div>
+    <main className="mx-auto max-w-[1800px] px-4 py-5 sm:px-6 lg:px-8">
+      <section className="flex flex-col gap-3 border-b border-slate-200/80 pb-4 sm:flex-row sm:items-end sm:justify-between dark:border-white/10">
+        <div><p className="text-[10px] font-black uppercase tracking-[.16em] text-emerald-600 dark:text-emerald-300">Inventory workspace</p><h1 className="mt-1 text-2xl font-black tracking-[-.04em]">{currentBranch?.name ?? "Branch"} overview</h1><p className="mt-1 text-sm text-slate-500">Products, stock levels, and fast barcode actions in one view.</p></div>
+        <div className={`inline-flex w-fit items-center gap-2 rounded-full border px-3 py-2 text-[10px] font-black uppercase tracking-[.12em] ${scannerDetected ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/10 dark:text-emerald-200" : "border-slate-200 bg-white text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"}`}><span className={`relative size-2 rounded-full ${scannerDetected ? "status-pulse bg-emerald-500 text-emerald-500" : "bg-slate-400"}`} />{scannerDetected ? "Barcode received" : "USB scanner ready"}</div>
       </section>
 
-      {notice && <div className={`mt-5 flex items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-sm ${notice.type === "success" ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-400/20 dark:bg-emerald-400/10 dark:text-emerald-200" : "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-400/20 dark:bg-rose-400/10 dark:text-rose-200"}`}><span>{notice.text}</span><button onClick={() => setNotice(null)}><X className="size-4" /></button></div>}
+      {notice && <div className={`mt-4 flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${notice.type === "success" ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-400/20 dark:bg-emerald-400/10 dark:text-emerald-200" : "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-400/20 dark:bg-rose-400/10 dark:text-rose-200"}`}><span>{notice.text}</span><button onClick={() => setNotice(null)} aria-label="Dismiss message"><X className="size-4" /></button></div>}
 
-      <section className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[
-          { label: "Active items", value: data?.summary.items ?? 0, icon: Boxes },
-          { label: "Stock units", value: number(data?.summary.units ?? 0), icon: PackageCheck },
-          { label: "Low / out", value: data?.summary.lowStock ?? 0, icon: AlertTriangle },
-          { label: "Stock value", value: money(data?.summary.stockValue ?? 0, currency), icon: ShoppingCart },
-        ].map(({ label, value, icon: Icon }) => <Surface key={label} className="p-5"><div className="flex items-center gap-3"><div className="grid size-10 place-items-center rounded-2xl bg-emerald-50 text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300"><Icon className="size-5" /></div><div><p className="text-[10px] font-black uppercase tracking-wider text-slate-400">{label}</p><p className="mt-1 text-xl font-black">{loading ? "—" : value}</p></div></div></Surface>)}
+          { label: "Active items", value: data?.summary.items ?? 0, icon: Boxes, tone: "text-emerald-700 bg-emerald-50 dark:bg-emerald-400/10 dark:text-emerald-300" },
+          { label: "Available units", value: number(data?.summary.units ?? 0), icon: PackageCheck, tone: "text-blue-700 bg-blue-50 dark:bg-blue-400/10 dark:text-blue-300" },
+          { label: "Needs attention", value: data?.summary.lowStock ?? 0, icon: AlertTriangle, tone: "text-amber-700 bg-amber-50 dark:bg-amber-400/10 dark:text-amber-300" },
+          { label: "Stock value", value: money(data?.summary.stockValue ?? 0, currency), icon: ShoppingCart, tone: "text-violet-700 bg-violet-50 dark:bg-violet-400/10 dark:text-violet-300" },
+        ].map(({ label, value, icon: Icon, tone }) => <Surface key={label} className="p-4"><div className="flex items-center gap-3"><div className={`grid size-9 place-items-center rounded-xl ${tone}`}><Icon className="size-4" /></div><div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-wider text-slate-400">{label}</p><p className="mt-0.5 truncate text-xl font-black tracking-[-.03em]">{loading ? "—" : value}</p></div></div></Surface>)}
       </section>
 
-      <Surface className="mt-5 p-4">
+      <section className="mt-4 rounded-2xl bg-slate-950 p-3 text-white shadow-[0_16px_34px_-26px_rgba(15,23,42,.8)] dark:border dark:border-white/10">
         <form onSubmit={(event) => { event.preventDefault(); void lookupBarcode(manualBarcode); }} className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="flex items-center gap-2 text-sm font-black"><ScanBarcode className="size-5 text-emerald-600" />Scan or enter barcode</div>
-          <input value={manualBarcode} onChange={(event) => setManualBarcode(event.target.value)} placeholder="Scan barcode, then press Enter" className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm outline-none focus:border-emerald-400 dark:border-white/10 dark:bg-white/5" />
-          <button disabled={busy === "scan" || !manualBarcode.trim()} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-black text-white disabled:opacity-50">{busy === "scan" ? <LoaderCircle className="size-4 animate-spin" /> : <Search className="size-4" />}Find item</button>
+          <div className="flex shrink-0 items-center gap-2 px-2 text-sm font-black"><div className="grid size-8 place-items-center rounded-lg bg-emerald-400 text-slate-950"><ScanBarcode className="size-4" /></div><span>Quick scan</span></div>
+          <input value={manualBarcode} onChange={(event) => setManualBarcode(event.target.value)} placeholder="Scan a barcode or type it here, then press Enter" className="h-10 min-w-0 flex-1 rounded-xl border border-white/10 bg-white/10 px-4 text-sm outline-none placeholder:text-slate-400 focus:border-emerald-300" />
+          <button disabled={busy === "scan" || !manualBarcode.trim()} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-emerald-400 px-5 text-sm font-black text-slate-950 transition hover:bg-emerald-300 disabled:opacity-50">{busy === "scan" ? <LoaderCircle className="size-4 animate-spin" /> : <Search className="size-4" />}Find item</button>
         </form>
-      </Surface>
+      </section>
 
-      <div className="mt-5 flex gap-2 overflow-x-auto pb-1">
+      <div className="mt-4 flex gap-1 overflow-x-auto border-b border-slate-200/80 pb-px dark:border-white/10">
         {([
           ["items", "Items", Boxes], ["low", `Low stock (${lowItems.length})`, AlertTriangle],
           ["orders", "Purchase orders", ShoppingCart], ["movements", "Movements", History], ["import", "CSV import", FileUp],
           ["access", "Employee access", UserRoundCheck],
-        ] as Array<[Tab, string, typeof Boxes]>).map(([value, label, Icon]) => <button key={value} onClick={() => setTab(value)} className={`inline-flex h-11 shrink-0 items-center gap-2 rounded-xl px-4 text-xs font-black ${tab === value ? "bg-slate-950 text-white dark:bg-emerald-500 dark:text-slate-950" : "border border-slate-200 bg-white text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"}`}><Icon className="size-4" />{label}</button>)}
+        ] as Array<[Tab, string, typeof Boxes]>).map(([value, label, Icon]) => <button key={value} onClick={() => setTab(value)} className={`inline-flex h-10 shrink-0 items-center gap-2 border-b-2 px-3 text-xs font-black transition ${tab === value ? "border-emerald-600 text-emerald-700 dark:border-emerald-300 dark:text-emerald-200" : "border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"}`}><Icon className="size-4" />{label}</button>)}
       </div>
 
       {!data?.branches.length && !loading && <Surface className="mt-5 p-12 text-center"><Boxes className="mx-auto size-10 text-slate-300" /><p className="mt-3 font-black">No accessible branch</p><p className="mt-1 text-sm text-slate-500">Create an active branch or ask the company Owner for branch inventory access.</p></Surface>}
 
       {data?.branches.length ? <>
-        {tab === "items" && <Surface className="mt-5 overflow-hidden">
-          {data.capabilities.manageCatalog && <div className="flex justify-end px-5 pt-3"><button onClick={() => setClearCatalog(true)} className="text-xs font-black text-rose-600">Delete all inventory items</button></div>}
-          <div className="flex flex-col gap-3 border-b border-slate-200 p-5 sm:flex-row sm:items-center dark:border-white/10"><div className="flex-1"><h2 className="font-black">Item catalog and {currentBranch?.name} stock</h2><p className="mt-1 text-xs text-slate-500">The catalog belongs to this company; quantities are separate per branch.</p></div><div className="relative"><Search className="absolute left-3 top-3 size-4 text-slate-400" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search SKU, barcode, item…" className="h-10 w-full rounded-xl border border-slate-200 pl-9 pr-3 text-xs dark:border-white/10 dark:bg-white/5 sm:w-64" /></div><button onClick={downloadCsv} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-black text-slate-700 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"><Download className="size-4" />Download CSV</button>{data.capabilities.manageCatalog && <button onClick={() => setItemModal("new")} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-black text-white"><Plus className="size-4" />New item</button>}</div>
-          <div className="divide-y divide-slate-200 dark:divide-white/10">
-            {filteredItems.map(item => <article key={item.id} className="flex flex-wrap items-center gap-5 p-5 sm:p-6">
-              <ItemPhoto key={item.imageUrl || item.id} item={item} />
-              <div className="min-w-40 flex-1"><h3 className="text-lg font-black">{item.name}</h3><p className="mt-1 text-sm text-slate-500">{item.sku} · {item.category || "Uncategorized"} · {item.unit}</p><p className="mt-2 font-mono text-xs text-slate-500">Barcode: {item.barcode || "—"}</p><p className="mt-3 font-bold">{money(item.cost, currency)} / {item.unit}</p>{data.capabilities.manageCatalog && <div className="mt-3"><PhotoUpload itemId={item.id} onSaved={() => load(selectedBranchId)} /></div>}</div>
-              <div className="min-w-36"><p className="text-xs font-bold uppercase text-slate-500">Available stock</p><p className="mt-1 text-3xl font-black">{number(item.available)} <span className="text-sm font-normal">{item.unit}</span></p><span className={`mt-2 inline-block rounded-full px-2 py-1 text-xs font-bold ${item.stockStatus === "OK" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>{item.stockStatus.replaceAll("_", " ")}</span><p className="mt-2 text-xs text-slate-500">Reorder / target: {number(item.reorderLevel)} / {number(item.targetStock)}</p></div>
-              <div className="flex flex-wrap gap-2">{data.capabilities.manageStock && <button onClick={() => setStockItem({item, source:"MANUAL"})} className="rounded-xl border border-emerald-200 px-3 py-3 text-xs font-bold text-emerald-700">Edit stock</button>}{data.capabilities.manageCatalog && <><button onClick={() => setItemModal(item)} className="rounded-xl border border-slate-300 px-3 py-3 text-xs font-bold">Edit item</button><button onClick={() => setRemovalItem(item)} className="rounded-xl border border-rose-200 px-3 py-3 text-xs font-bold text-rose-600">Delete / archive</button></>}</div>
-            </article>)}
-            {!filteredItems.length && <p className="p-12 text-center text-slate-500">No matching inventory item.</p>}
+        {tab === "items" && <Surface className="mt-4 overflow-hidden">
+          <div className="flex flex-col gap-3 border-b border-slate-200/90 px-4 py-4 sm:px-5 lg:flex-row lg:items-center dark:border-white/10">
+            <div className="min-w-0 flex-1"><h2 className="font-black tracking-[-.02em]">Item catalog</h2><p className="mt-1 text-xs text-slate-500">{filteredItems.length.toLocaleString("en-PH")} items · quantities stay separate for {currentBranch?.name ?? "this branch"}.</p></div>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <label className="relative block"><span className="sr-only">Search inventory</span><Search className="absolute left-3 top-3 size-4 text-slate-400" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name, SKU, barcode…" className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs outline-none focus:border-emerald-400 dark:border-white/10 dark:bg-white/5 sm:w-64" /></label>
+              <button onClick={downloadCsv} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-black text-slate-700 transition hover:border-emerald-200 hover:text-emerald-700 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"><Download className="size-4" />CSV</button>
+              {data.capabilities.manageCatalog && <button onClick={() => setItemModal("new")} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-black text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-500"><Plus className="size-4" />New item</button>}
+            </div>
           </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[940px] text-left">
+              <thead className="bg-slate-50/90 text-[10px] font-black uppercase tracking-[.13em] text-slate-400 dark:bg-white/[.035]">
+                <tr><th className="w-[34%] px-5 py-3">Product</th><th className="px-4 py-3">Category</th><th className="px-4 py-3 text-right">Unit cost</th><th className="px-4 py-3 text-right">In stock</th><th className="px-4 py-3">Status</th><th className="px-5 py-3 text-right">Action</th></tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-white/[.06]">
+                {visibleItems.map((item) => <tr key={item.id} className="group transition hover:bg-emerald-50/45 dark:hover:bg-emerald-400/[.035]">
+                  <td className="px-5 py-3"><div className="flex min-w-0 items-center gap-3"><CatalogThumbnail item={item} /><div className="min-w-0"><p className="truncate text-sm font-black">{item.name}</p><p className="mt-0.5 truncate text-[11px] text-slate-500">{item.sku}{item.barcode ? ` · ${item.barcode}` : ""}</p></div></div></td>
+                  <td className="px-4 py-3 text-xs font-semibold text-slate-600 dark:text-slate-300">{item.category || "Uncategorized"}<p className="mt-0.5 text-[10px] font-normal text-slate-400">{item.unit}</p></td>
+                  <td className="px-4 py-3 text-right text-xs font-bold tabular-nums">{money(item.cost, currency)}<p className="mt-0.5 text-[10px] font-normal text-slate-400">per {item.unit}</p></td>
+                  <td className="px-4 py-3 text-right"><p className={`text-sm font-black tabular-nums ${item.stockStatus === "OUT_OF_STOCK" ? "text-rose-600" : item.stockStatus === "LOW_STOCK" ? "text-amber-600" : "text-slate-900 dark:text-white"}`}>{number(item.available)} <span className="text-[10px] font-bold text-slate-400">{item.unit}</span></p><p className="mt-0.5 text-[10px] text-slate-400">Reorder {number(item.reorderLevel)} · Target {number(item.targetStock)}</p></td>
+                  <td className="px-4 py-3"><span className={`inline-flex rounded-full px-2.5 py-1 text-[9px] font-black uppercase tracking-wide ${item.stockStatus === "OK" ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300" : item.stockStatus === "LOW_STOCK" ? "bg-amber-50 text-amber-700 dark:bg-amber-400/10 dark:text-amber-300" : "bg-rose-50 text-rose-700 dark:bg-rose-400/10 dark:text-rose-300"}`}>{item.stockStatus.replaceAll("_", " ")}</span></td>
+                  <td className="px-5 py-3 text-right"><div className="flex items-center justify-end gap-2">{data.capabilities.manageStock && <button onClick={() => setStockItem({ item, source: "MANUAL" })} className="h-9 rounded-lg border border-emerald-200 bg-white px-3 text-xs font-black text-emerald-700 transition hover:bg-emerald-50 dark:border-emerald-400/20 dark:bg-transparent dark:text-emerald-300">Edit stock</button>}{data.capabilities.manageCatalog && <details className="relative text-left"><summary className="grid size-9 cursor-pointer list-none place-items-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:border-slate-300 hover:text-slate-900 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"><MoreHorizontal className="size-4" /></summary><div className="absolute right-0 z-20 mt-2 w-44 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-white/10 dark:bg-slate-900"><button onClick={() => setItemModal(item)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-bold hover:bg-slate-50 dark:hover:bg-white/5">Edit item</button><div className="px-2 py-1"><PhotoUpload itemId={item.id} onSaved={() => load(selectedBranchId)} /></div><button onClick={() => setRemovalItem(item)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-bold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-400/10">Delete / archive</button></div></details>}</div></td>
+                </tr>)}
+                {!filteredItems.length && <tr><td colSpan={6} className="p-12 text-center"><CircleAlert className="mx-auto size-7 text-slate-300" /><p className="mt-3 text-sm font-bold text-slate-600 dark:text-slate-300">No matching inventory item.</p><p className="mt-1 text-xs text-slate-400">Try another name, SKU, or barcode.</p></td></tr>}
+              </tbody>
+            </table>
+          </div>
+          {filteredItems.length > ITEMS_PER_PAGE && <div className="flex flex-col gap-3 border-t border-slate-200/90 px-5 py-3 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between dark:border-white/10"><p>Showing {(itemPage - 1) * ITEMS_PER_PAGE + 1}–{Math.min(itemPage * ITEMS_PER_PAGE, filteredItems.length)} of {filteredItems.length.toLocaleString("en-PH")} items</p><div className="flex items-center gap-2"><button disabled={itemPage <= 1} onClick={() => setItemPage((page) => Math.max(1, page - 1))} className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 font-bold text-slate-600 disabled:opacity-40 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"><ChevronLeft className="size-3.5" />Previous</button><span className="min-w-14 text-center font-black text-slate-700 dark:text-slate-200">{itemPage} / {itemPageCount}</span><button disabled={itemPage >= itemPageCount} onClick={() => setItemPage((page) => Math.min(itemPageCount, page + 1))} className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 font-bold text-slate-600 disabled:opacity-40 dark:border-white/10 dark:bg-white/5 dark:text-slate-300">Next<ChevronRight className="size-3.5" /></button></div></div>}
+          {data.capabilities.manageCatalog && <div className="border-t border-slate-100 px-5 py-3 text-right dark:border-white/[.06]"><button onClick={() => setClearCatalog(true)} className="text-[10px] font-black uppercase tracking-wide text-rose-500 transition hover:text-rose-700">Inventory reset controls</button></div>}
         </Surface>}
 
         {tab === "low" && <Surface className="mt-5 overflow-hidden"><div className="border-b border-slate-200 p-5 dark:border-white/10"><h2 className="font-black">Suggested low-stock order</h2><p className="mt-1 text-xs text-slate-500">Suggested quantity = target stock minus current available stock. Rechecked by the server before creating an order.</p></div>

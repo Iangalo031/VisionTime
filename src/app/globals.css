@@ -83,6 +83,47 @@ a {
   animation: status-pulse 1.8s ease-out infinite;
 }
 
+@keyframes scanner-sweep {
+  0% {
+    top: 8%;
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    top: 92%;
+    opacity: 0;
+  }
+}
+
+@keyframes recognition-orbit {
+  0% {
+    transform: translate(-50%, -50%) scale(0.78);
+    opacity: 0.85;
+  }
+  70% {
+    transform: translate(-50%, -50%) scale(1.08);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.08);
+    opacity: 0;
+  }
+}
+
+.scanner-sweep,
+.recognition-sweep {
+  animation: scanner-sweep 1.25s ease-in-out infinite;
+}
+
+.recognition-orbit {
+  animation: recognition-orbit 1.6s ease-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

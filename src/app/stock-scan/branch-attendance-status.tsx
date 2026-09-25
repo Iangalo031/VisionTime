@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Activity, Camera, CheckCircle2, CloudOff, EyeOff, LoaderCircle, Settings2, ShieldCheck, Volume2, WifiOff } from "lucide-react";
+import { Activity, Camera, CheckCircle2, CloudOff, LoaderCircle, ScanFace, Settings2, Volume2, WifiOff } from "lucide-react";
 
 const LOCAL_STATION_API = "http://127.0.0.1:8787/api/branch-station";
 
@@ -46,6 +46,11 @@ function syncTone(state: string) {
   if (state === "QUEUED" || state === "SENDING") return "border-amber-300/30 bg-amber-300/10 text-amber-100";
   if (state === "SERVER_RESPONSE") return "border-rose-300/30 bg-rose-300/10 text-rose-100";
   return "border-white/10 bg-black/20 text-slate-200";
+}
+
+function recognitionIsActive(motion: string) {
+  const value = motion.toLowerCase();
+  return ["face detected", "motion detected", "checking", "matching", "confirming"].some((signal) => value.includes(signal));
 }
 
 export default function BranchAttendanceStatus({ canManage }: Props) {
@@ -147,13 +152,15 @@ export default function BranchAttendanceStatus({ canManage }: Props) {
     }
   }
 
-  return <section className="mt-5 overflow-hidden rounded-[2rem] border border-sky-300/20 bg-gradient-to-br from-sky-500/15 to-violet-500/5 p-5 sm:p-6" aria-live="polite">
+  const recognitionActive = Boolean(status && recognitionIsActive(status.motion));
+
+  return <section className="h-full overflow-hidden rounded-2xl border border-sky-300/20 bg-gradient-to-br from-sky-500/15 to-violet-500/5 p-4 sm:p-5" aria-live="polite">
     <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
       <div className="flex min-w-0 gap-3">
-        <div className="grid size-11 shrink-0 place-items-center rounded-2xl bg-sky-300 text-slate-950"><ShieldCheck className="size-5" /></div>
-        <div className="min-w-0"><p className="text-xs font-black uppercase tracking-[.16em] text-sky-200">Branch attendance station</p><h2 className="mt-1 text-lg font-black">USB webcam attendance</h2><p className="mt-1 text-xs leading-5 text-slate-300">Runs locally on this Pi. CCTV, RTSP, MediaMTX, and live video preview are not used for attendance.</p></div>
+        <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-sky-300 text-slate-950"><ScanFace className="size-5" /></div>
+        <div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-[.16em] text-sky-200">Live attendance recognition</p><h2 className="mt-0.5 text-base font-black">USB webcam face gate</h2><p className="mt-1 text-[11px] leading-4 text-slate-300">Live status comes from this Pi. Camera video stays local and is not sent to the browser.</p></div>
       </div>
-      <div className="flex items-center gap-2 self-start rounded-full border border-white/10 bg-black/20 px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-200"><EyeOff className="size-3.5 text-sky-200" />No camera preview</div>
+      <div className={`flex items-center gap-2 self-start rounded-full border px-3 py-2 text-[10px] font-black uppercase tracking-wider ${recognitionActive ? "border-sky-200/40 bg-sky-200/15 text-sky-100" : unavailable ? "border-amber-300/30 bg-amber-300/10 text-amber-100" : "border-white/10 bg-black/20 text-slate-200"}`}><span className={`relative size-2 rounded-full ${recognitionActive ? "status-pulse bg-sky-200 text-sky-200" : unavailable ? "bg-amber-300" : "bg-slate-400"}`} />{recognitionActive ? "Checking face" : unavailable ? "Station unavailable" : "Recognition ready"}</div>
     </div>
 
     {unavailable && <div className="mt-4 flex gap-3 rounded-2xl border border-amber-300/30 bg-amber-300/10 p-4 text-sm text-amber-100"><WifiOff className="mt-0.5 size-5 shrink-0" /><div><p className="font-black">Local attendance worker is unavailable</p><p className="mt-1 text-xs leading-5 text-amber-100/80">Open Stock Scanner on the branch Pi and make sure the USB-only attendance service is running. No CCTV fallback will be used.</p></div></div>}
@@ -161,12 +168,17 @@ export default function BranchAttendanceStatus({ canManage }: Props) {
     {!status && !unavailable && <div className="mt-4 flex items-center gap-3 rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-300"><LoaderCircle className="size-5 animate-spin text-sky-200" />Checking the local attendance station…</div>}
 
     {status && <>
-      <div className="mt-4 grid gap-3 md:grid-cols-3">
-        <div className={`rounded-2xl border p-4 ${inputTone(status.usbState)}`}><div className="flex items-center gap-2 font-black"><Camera className="size-4" />USB attendance camera</div><p className="mt-2 text-xs leading-5 opacity-85">{status.input}</p></div>
-        <div className="rounded-2xl border border-white/10 bg-black/20 p-4 text-slate-100"><div className="flex items-center gap-2 font-black"><Activity className="size-4 text-sky-200" />Attendance gate</div><p className="mt-2 text-xs leading-5 text-slate-300">{status.motion}</p><p className="mt-2 text-[10px] font-bold uppercase tracking-wider text-sky-200">{status.confirmationFrames} matching frames required</p></div>
-        <div className={`rounded-2xl border p-4 ${syncTone(status.syncState)}`}><div className="flex items-center gap-2 font-black">{status.syncState === "SYNCED" ? <CheckCircle2 className="size-4" /> : <CloudOff className="size-4" />}Attendance delivery</div><p className="mt-2 text-xs leading-5 opacity-85">{status.lastAttendance ?? "No confirmed attendance event yet."}</p>{status.pendingSync > 0 && <p className="mt-2 text-[10px] font-bold uppercase tracking-wider">{status.pendingSync} event{status.pendingSync === 1 ? "" : "s"} waiting to sync</p>}</div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-[148px_1fr]">
+        <div className={`relative min-h-36 overflow-hidden rounded-2xl border bg-[#071721] ${recognitionActive ? "border-sky-200/45" : "border-white/10"}`}>
+          <div className={`absolute left-1/2 top-1/2 size-24 -translate-x-1/2 -translate-y-1/2 rounded-full border ${recognitionActive ? "border-sky-200/80 recognition-orbit" : "border-sky-200/25"}`} />
+          <div className={`absolute left-1/2 top-1/2 grid size-14 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-2xl ${recognitionActive ? "bg-sky-200 text-slate-950" : "bg-sky-200/10 text-sky-200"}`}><Camera className="size-6" /></div>
+          {recognitionActive && <span className="absolute inset-x-3 recognition-sweep h-px bg-sky-200 shadow-[0_0_14px_2px_rgba(186,230,253,.75)]" />}
+          <p className="absolute inset-x-3 bottom-3 text-center text-[10px] font-black uppercase tracking-[.11em] text-sky-100">{recognitionActive ? "Face check active" : "Camera standing by"}</p>
+        </div>
+        <div className="min-w-0 rounded-2xl border border-white/10 bg-black/20 p-3.5"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-black">{recognitionActive ? "Stand still briefly" : "Walk into the centre zone"}</p><p className="mt-1 text-[11px] leading-4 text-slate-300">{recognitionActive ? "The Pi is checking live frames. An attendance event is recorded only after the required frames match." : "The camera is ready. Recognition starts after the attendance gate detects movement."}</p><p className="mt-1.5 text-[10px] text-sky-200/80">Gate: {status.motion}</p></div><Activity className={`mt-0.5 size-4 shrink-0 ${recognitionActive ? "animate-pulse text-sky-200" : "text-slate-500"}`} /></div><div className="mt-3 grid gap-2 sm:grid-cols-3"><div className={`rounded-xl border px-2.5 py-2 ${inputTone(status.usbState)}`}><p className="text-[9px] font-black uppercase tracking-wide opacity-75">USB camera</p><p className="mt-1 truncate text-[11px] font-bold">{status.usbState}</p><p title={status.input} className="mt-0.5 truncate text-[9px] opacity-70">{status.input}</p></div><div className="rounded-xl border border-white/10 bg-white/[.04] px-2.5 py-2"><p className="text-[9px] font-black uppercase tracking-wide text-slate-400">Face frames</p><p className="mt-1 text-[11px] font-bold text-sky-100">{status.confirmationFrames} required</p></div><div className={`rounded-xl border px-2.5 py-2 ${syncTone(status.syncState)}`}><p className="text-[9px] font-black uppercase tracking-wide opacity-75">Cloud sync</p><p className="mt-1 text-[11px] font-bold">{status.syncState}</p></div></div></div>
       </div>
-      <p className="mt-3 inline-flex items-center gap-2 text-xs text-slate-300"><Volume2 className="size-3.5 text-sky-200" />{status.voice}</p>
+      <div className={`mt-3 flex items-start gap-2 rounded-xl border px-3 py-2.5 ${syncTone(status.syncState)}`}>{status.syncState === "SYNCED" ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : <CloudOff className="mt-0.5 size-4 shrink-0" />}<div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-[.11em] opacity-75">Last confirmed match</p><p className="mt-0.5 truncate text-xs font-bold">{status.lastAttendance ?? "No confirmed attendance event yet."}</p>{status.pendingSync > 0 && <p className="mt-1 text-[10px] font-bold">{status.pendingSync} event{status.pendingSync === 1 ? "" : "s"} waiting to sync</p>}</div></div>
+      <p className="mt-3 inline-flex items-center gap-2 text-[11px] text-slate-300"><Volume2 className="size-3.5 text-sky-200" />{status.voice}</p>
 
       {canManage && <div className="mt-4 border-t border-white/10 pt-4">
         <button type="button" onClick={() => setShowControls((value) => !value)} className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 text-xs font-black text-white"><Settings2 className="size-4" />{showControls ? "Hide" : "Adjust"} local attendance gate</button>
