@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
+import { useBrandTheme } from "@/components/theme-provider";
 import {
   Activity,
   AlertTriangle,
@@ -16,6 +17,7 @@ import {
   ChevronRight,
   CircleDollarSign,
   Clock3,
+  Coffee,
   FileBarChart,
   LayoutDashboard,
   Leaf,
@@ -720,6 +722,9 @@ function Sidebar({
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
 }) {
+  const { brandTheme } = useBrandTheme();
+  const isBigBrew = brandTheme === "bigbrew";
+
   return (
     <>
       {open && (
@@ -743,16 +748,22 @@ function Sidebar({
       >
         <div className="flex h-16 items-center justify-between border-b border-slate-200/80 px-6 dark:border-white/10 lg:px-4">
           <div className="flex items-center gap-3">
-            <div className="relative grid size-11 place-items-center overflow-hidden rounded-2xl bg-gradient-to-br from-blue-600 via-blue-600 to-cyan-400 text-white shadow-lg shadow-blue-500/20">
-              <ScanFace className="size-6" aria-hidden="true" />
-              <div className="absolute inset-x-2 top-1/2 h-px bg-cyan-100/70" />
+            <div className={`relative grid size-11 place-items-center overflow-hidden rounded-2xl text-white shadow-lg shadow-blue-500/20 ${isBigBrew ? "bigbrew-brand-mark" : "bg-gradient-to-br from-blue-600 via-blue-600 to-cyan-400"}`}>
+              {isBigBrew ? (
+                <Coffee className="size-6" aria-hidden="true" />
+              ) : (
+                <>
+                  <ScanFace className="size-6" aria-hidden="true" />
+                  <div className="absolute inset-x-2 top-1/2 h-px bg-cyan-100/70" />
+                </>
+              )}
             </div>
             <div className={`block ${expanded ? "lg:block" : "lg:hidden"}`}>
-              <p className="text-lg font-black tracking-[-0.04em] text-slate-950 dark:text-white">
-                VisionTime
+              <p className={`text-lg font-black tracking-[-0.04em] text-slate-950 dark:text-white ${isBigBrew ? "bigbrew-wordmark" : ""}`}>
+                {isBigBrew ? "BigBrew" : "VisionTime"}
               </p>
               <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-blue-600 dark:text-cyan-400">
-                Workforce AI
+                {isBigBrew ? "Branch operations" : "Workforce AI"}
               </p>
             </div>
           </div>
@@ -821,15 +832,15 @@ function Sidebar({
               aria-expanded={expanded}
               title={expanded ? "Collapse tools menu" : "More tools"}
               onClick={() => onExpandedChange(!expanded)}
-              className={`apple-glass-control apple-press mt-2 hidden w-full items-center rounded-2xl px-3 py-3 transition lg:flex ${
+              className={`sidebar-tools-toggle apple-glass-control apple-press mt-2 hidden w-full items-center rounded-2xl px-3 py-3 transition lg:flex ${
                 expanded
-                  ? "bg-blue-600 text-white shadow-lg shadow-blue-600/20"
+                  ? "is-expanded"
                   : "text-slate-600 hover:text-blue-700 dark:text-slate-300 dark:hover:text-cyan-300"
               } ${expanded ? "justify-between" : "justify-center"}`}
             >
               {expanded ? (
                 <>
-                  <span className="text-xs font-black">More tools</span>
+                  <span className="text-xs font-black">Collapse tools</span>
                   <X className="size-4" aria-hidden="true" />
                 </>
               ) : (
@@ -931,6 +942,7 @@ export default function DashboardClient({
   const [refreshing, setRefreshing] = useState(false);
   const [healthFilter, setHealthFilter] = useState<HealthFilter>("all");
   const { resolvedTheme, setTheme } = useTheme();
+  const { brandTheme } = useBrandTheme();
   const router = useRouter();
 
   const initials =
@@ -1153,7 +1165,7 @@ export default function DashboardClient({
           >
             <div>
               <p className="text-[10px] font-black uppercase tracking-[.16em] text-blue-600 dark:text-cyan-300">
-                Workspace overview
+                {brandTheme === "bigbrew" ? "BigBrew branch operations" : "Workspace overview"}
               </p>
               <h1 className="mt-1 text-2xl font-black tracking-[-.04em] text-slate-950 dark:text-white">
                 {organization.name}

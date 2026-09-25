@@ -11,7 +11,7 @@
     },
     "src/app/dashboard/dashboard-client.tsx": {
       "original_sha256": "0b5aece1caafbd0eaf4aeee4196ca08d7d7c31fcb5a64aec92a2c9a53f15223f",
-      "overlay_sha256": "038ccab60c112ee99509c07c753d521b59e06191d1c1b56b10383f1ed6dfed97"
+      "overlay_sha256": "06503e992dc6589b936e35c99f613e0d4567c60aeb2fc3caabcbe1fd5fa280c0"
     },
     "src/app/dashboard/loading.tsx": {
       "original_sha256": null,

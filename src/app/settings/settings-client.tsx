@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useTheme } from "next-themes";
+import { useBrandTheme } from "@/components/theme-provider";
 import {
   ArrowLeft, Bell, Building2, Camera, Check, ChevronRight, CircleAlert, Clock3,
-  Coins, Database, Eye, Fingerprint, KeyRound, LoaderCircle, Mail, RefreshCw,
-  Save, Settings, ShieldCheck, SlidersHorizontal, UsersRound,
+  Coffee, Coins, Database, Eye, Fingerprint, KeyRound, LoaderCircle, Mail, Monitor,
+  Moon, Palette, RefreshCw, Save, Settings, ShieldCheck, SlidersHorizontal, Sun, UsersRound,
 } from "lucide-react";
 
 type CompanySettings = { name: string; address: string; contactEmail: string; contactPhone: string; timezone: string; currency: string };
@@ -25,11 +27,12 @@ type SettingsData = {
   branches: Branch[]; cameras: CameraSettings[]; access: { roles: Role[]; permissions: Permission[] };
   emailSettings: EmailSettings; organization: { name: string; timezone: string };
 };
-type Tab = "company" | "attendance" | "recognition" | "payroll" | "branches" | "cameras" | "notifications" | "access";
+type Tab = "appearance" | "company" | "attendance" | "recognition" | "payroll" | "branches" | "cameras" | "notifications" | "access";
 
 const inputClass = "mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-violet-500 focus:ring-4 focus:ring-violet-500/10 dark:border-white/10 dark:bg-white/5 dark:text-slate-100";
 const dayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const tabs: Array<{ id: Tab; label: string; icon: typeof Settings }> = [
+  { id: "appearance", label: "Appearance", icon: Palette },
   { id: "company", label: "Company", icon: Building2 },
   { id: "attendance", label: "Attendance", icon: Clock3 },
   { id: "recognition", label: "Recognition", icon: Fingerprint },
@@ -72,6 +75,8 @@ export default function SettingsClient({ organization }: { organization: { name:
   const [saving, setSaving] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const { brandTheme, setBrandTheme, mounted: brandThemeMounted } = useBrandTheme();
+  const { setTheme, theme } = useTheme();
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -130,6 +135,29 @@ export default function SettingsClient({ organization }: { organization: { name:
       <div className="mt-5 flex gap-2 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-2 dark:border-white/10 dark:bg-slate-900/70">{tabs.map(({ id, label, icon: Icon }) => <button key={id} onClick={() => { setActive(id); setNotice(""); setError(""); }} className={`inline-flex h-11 shrink-0 items-center gap-2 rounded-xl px-4 text-xs font-black transition ${active === id ? "bg-violet-600 text-white shadow-lg shadow-violet-500/20" : "text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5"}`}><Icon className="size-4"/>{label}</button>)}</div>
       <div className="mt-5">
         {loading && !data ? <div className="grid min-h-80 place-items-center rounded-3xl border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-900/70"><div className="text-center"><LoaderCircle className="mx-auto size-7 animate-spin text-violet-600"/><p className="mt-3 text-sm font-bold">Loading company controls</p></div></div> : null}
+
+        {active === "appearance" && <Panel title="Workspace appearance" description="Pick the brand look for this browser. It applies immediately across Dashboard, Attendance, Inventory, Cameras, Reports, and every VisionTime workspace." icon={Palette}>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3 dark:border-white/10 dark:bg-white/[.04]">
+            <div><p className="text-sm font-black">Theme for every page</p><p className="mt-1 text-xs text-slate-500">Your choice is saved automatically on this browser.</p></div>
+            <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-[10px] font-black uppercase tracking-[.14em] text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300">{brandThemeMounted ? `${brandTheme === "bigbrew" ? "BigBrew Glass" : "VisionTime Glass"} active` : "Loading appearance"}</span>
+          </div>
+
+          <div className="mt-5 grid gap-4 lg:grid-cols-2">
+            <button type="button" aria-pressed={brandTheme === "visiontime"} onClick={() => { setBrandTheme("visiontime"); setNotice("VisionTime Glass is now active across every page."); }} className={`group min-h-48 rounded-3xl border p-5 text-left transition focus:outline-none focus:ring-4 focus:ring-blue-500/20 ${brandTheme === "visiontime" ? "border-blue-500 bg-gradient-to-br from-sky-50 via-white to-teal-50 shadow-[0_18px_36px_-28px_rgba(37,99,235,.45)] dark:border-cyan-300 dark:from-slate-900 dark:via-slate-900 dark:to-cyan-950/60" : "border-slate-200 bg-white hover:-translate-y-0.5 hover:border-blue-300 dark:border-white/10 dark:bg-white/[.04]"}`}>
+              <span className="flex items-start justify-between gap-3"><span className="grid size-11 place-items-center rounded-2xl bg-gradient-to-br from-blue-600 to-cyan-400 text-white shadow-lg shadow-blue-500/25"><Monitor className="size-5"/></span>{brandTheme === "visiontime" && <span className="rounded-full bg-blue-600 px-2.5 py-1 text-[9px] font-black uppercase tracking-wider text-white">Selected</span>}</span>
+              <span className="mt-7 block"><span className="block text-lg font-black text-slate-950 dark:text-white">VisionTime Glass</span><span className="mt-2 block max-w-md text-xs leading-5 text-slate-500 dark:text-slate-400">The clean blue, teal, and frosted-glass workspace for general VisionTime operations.</span></span>
+              <span className="mt-5 flex gap-2"><i className="size-7 rounded-xl bg-blue-600 shadow-sm"/><i className="size-7 rounded-xl bg-cyan-400 shadow-sm"/><i className="size-7 rounded-xl bg-emerald-400 shadow-sm"/></span>
+            </button>
+
+            <button type="button" aria-pressed={brandTheme === "bigbrew"} onClick={() => { setBrandTheme("bigbrew"); setNotice("BigBrew Glass is now active across every page."); }} className={`bigbrew-theme-choice group min-h-48 rounded-3xl border p-5 text-left transition focus:outline-none focus:ring-4 focus:ring-orange-400/30 ${brandTheme === "bigbrew" ? "is-selected" : "hover:-translate-y-0.5"}`}>
+              <span className="flex items-start justify-between gap-3"><span className="bigbrew-brand-mark grid size-11 place-items-center rounded-2xl text-white"><Coffee className="size-5"/></span>{brandTheme === "bigbrew" && <span className="rounded-full bg-white/15 px-2.5 py-1 text-[9px] font-black uppercase tracking-wider text-white">Selected</span>}</span>
+              <span className="mt-7 block"><span className="block text-lg font-black tracking-[-.05em]">BIGBREW <span className="font-semibold tracking-normal text-orange-200">Glass</span></span><span className="theme-choice-muted mt-2 block max-w-md text-xs leading-5">Burnt terracotta, espresso charcoal, orange storefront glow, and warm glass surfaces inspired by your BigBrew branch.</span></span>
+              <span className="mt-5 flex gap-2"><i className="size-7 rounded-xl bg-[#1f100c] shadow-sm"/><i className="size-7 rounded-xl bg-[#c85f32] shadow-sm"/><i className="size-7 rounded-xl bg-[#f1a154] shadow-sm"/></span>
+            </button>
+          </div>
+
+          <div className="mt-6 border-t border-slate-100 pt-5 dark:border-white/10"><div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-sm font-black">Color appearance</p><p className="mt-1 text-xs text-slate-500">Choose how the selected glass theme behaves in light and dark environments.</p></div><div className="grid grid-cols-3 rounded-2xl border border-slate-200 bg-slate-50 p-1 dark:border-white/10 dark:bg-white/[.04]">{(["system", "light", "dark"] as const).map((value) => { const Icon = value === "system" ? Monitor : value === "light" ? Sun : Moon; const label = value === "system" ? "System" : value === "light" ? "Light" : "Dark"; return <button key={value} type="button" aria-pressed={theme === value} onClick={() => setTheme(value)} className={`inline-flex h-10 items-center justify-center gap-2 rounded-xl px-3 text-[11px] font-black transition ${theme === value ? "bg-white text-violet-700 shadow-sm dark:bg-white/10 dark:text-violet-200" : "text-slate-500 hover:text-slate-900 dark:hover:text-white"}`}><Icon className="size-3.5"/>{label}</button>; })}</div></div></div>
+        </Panel>}
 
         {active === "company" && company && <Panel title="Company identity" description="Shown across reports, payroll, email, and tenant-scoped pages." icon={Building2}><div className="grid gap-4 sm:grid-cols-2"><Field label="Company name"><input className={inputClass} value={company.name} onChange={(e) => setCompany({ ...company, name: e.target.value })}/></Field><Field label="Contact email"><input className={inputClass} type="email" value={company.contactEmail} onChange={(e) => setCompany({ ...company, contactEmail: e.target.value })}/></Field><Field label="Contact phone"><input className={inputClass} value={company.contactPhone} onChange={(e) => setCompany({ ...company, contactPhone: e.target.value })}/></Field><Field label="Timezone"><select className={inputClass} value={company.timezone} onChange={(e) => setCompany({ ...company, timezone: e.target.value })}><option>Asia/Manila</option><option>Asia/Singapore</option><option>Asia/Tokyo</option><option>Australia/Sydney</option><option>America/Los_Angeles</option><option>America/New_York</option><option>Europe/London</option></select></Field><Field label="Currency"><select className={inputClass} value={company.currency} onChange={(e) => setCompany({ ...company, currency: e.target.value })}><option>PHP</option><option>USD</option><option>EUR</option><option>SGD</option><option>AUD</option><option>JPY</option></select></Field><Field label="Address"><textarea className={`${inputClass} h-24 py-3`} value={company.address} onChange={(e) => setCompany({ ...company, address: e.target.value })}/></Field></div><div className="mt-5"><SaveButton saving={saving === "company"} onClick={() => void save("company", company)}/></div></Panel>}
 
