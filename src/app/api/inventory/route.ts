@@ -125,7 +125,9 @@ export async function GET(request: Request) {
       ? requestedBranch : branchRows[0]?.id ?? "";
     const timingHeaders = {
       ...rateLimitHeaders(rate),
-      ...privateResponseCache(15),
+      // This is an authenticated, browser-only cache. It is never shared by
+      // Netlify/CDNs, and inventory writes use a forced no-store refresh.
+      ...privateResponseCache(300),
       "Server-Timing": `access;dur=${accessDuration}, rate;dur=${rateDuration}, branches;dur=${branchDuration}, total;dur=${duration(requestStartedAt)}`,
     };
 

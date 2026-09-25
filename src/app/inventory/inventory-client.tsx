@@ -63,7 +63,11 @@ type InventoryData = {
 type Tab = "items" | "low" | "orders" | "movements" | "import" | "access";
 type Notice = { type: "success" | "error"; text: string } | null;
 const ITEMS_PER_PAGE = 25;
-const inventoryCacheFreshForMs = 15_000;
+// Inventory uses a longer browser-session cache than the live scanner. The
+// catalog page is read-heavy, while every stock mutation below forces a fresh
+// read immediately, so operators do not wait on Neon again on each return to
+// the page.
+const inventoryCacheFreshForMs = 300_000;
 
 function inventoryCacheKey(userId: string, branchId = "") {
   return `visiontime.inventory.v2:${userId}:${branchId || "latest"}`;

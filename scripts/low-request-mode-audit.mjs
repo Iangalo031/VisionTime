@@ -21,6 +21,8 @@ const cameras = read("src/app/cameras/cameras-client.tsx");
 const dashboardClient = read("src/app/dashboard/dashboard-client.tsx");
 const dashboard = read("src/app/api/dashboard/summary/route.ts");
 const dashboardDetails = read("src/app/api/dashboard/details/route.ts");
+const inventoryClient = read("src/app/inventory/inventory-client.tsx");
+const inventory = read("src/app/api/inventory/route.ts");
 const attendanceRoute = read("src/app/api/attendance/route.ts");
 const camerasRoute = read("src/app/api/cameras/route.ts");
 const enrollmentRoute = read("src/app/api/face-enrollment/route.ts");
@@ -85,6 +87,11 @@ for (const [name, source, seconds] of [
   requireText(source, "privateResponseCache", `${name} route has no private cache policy`);
   requireText(source, `privateResponseCache(${seconds})`, `${name} route cache lifetime is incorrect`);
   requireText(source, "generatedAt", `${name} route does not identify generated data`);
+}
+requireText(inventory, "privateResponseCache(300)", "Inventory route cache lifetime is not five minutes");
+requireText(inventoryClient, "const inventoryCacheFreshForMs = 300_000", "Inventory client cache lifetime is not five minutes");
+if (inventoryClient.includes("const inventoryCacheFreshForMs = 15_000")) {
+  throw new Error("Smart Cache audit failed: legacy fifteen-second Inventory cache remains");
 }
 for (const [name, source] of [
   ["edge configuration", edgeConfigRoute],
