@@ -1,10 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ElementType, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ElementType, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
+import {
+  clearClientViewCache,
+  readClientViewCache,
+  writeClientViewCache,
+} from "@/lib/client-view-cache";
 import { useBrandTheme } from "@/components/theme-provider";
 import {
   Activity,
@@ -37,6 +42,7 @@ import {
 } from "lucide-react";
 
 type AuthenticatedUser = {
+  id: string;
   name: string;
   email: string;
 };
@@ -50,6 +56,7 @@ type Organization = {
 
 type DashboardData = {
   ok: true;
+  organization: Organization;
   summary: {
     employees: number;
     cameras: number;
@@ -61,9 +68,27 @@ type DashboardData = {
   };
   database: {
     status: "connected";
-    tableCount: number;
-    permissionCount: number;
   };
+  generatedAt: string;
+};
+
+type DashboardCoreResponse = {
+  ok: true;
+  organization: Organization;
+  summary: Pick<
+    DashboardData["summary"],
+    "employees" | "cameras" | "attendanceToday" | "onlineAgents"
+  >;
+  database: DashboardData["database"];
+  generatedAt: string;
+};
+
+type DashboardDetailsResponse = {
+  ok: true;
+  summary: Pick<
+    DashboardData["summary"],
+    "agentHealth" | "inventoryTracking"
+  >;
   generatedAt: string;
 };
 
@@ -201,6 +226,30 @@ const emptyDashboard: DashboardData["summary"] = {
   inventoryTracking: [],
   companies: 0,
 };
+
+const dashboardCacheFreshForMs = 20_000;
+
+function dashboardCacheKey(userId: string) {
+  return `visiontime.dashboard.v2:${userId}`;
+}
+
+function mergeDashboardCore(
+  core: DashboardCoreResponse,
+  previous: DashboardData | null,
+): DashboardData {
+  return {
+    ok: true,
+    organization: core.organization,
+    summary: {
+      ...emptyDashboard,
+      ...previous?.summary,
+      ...core.summary,
+      companies: 1,
+    },
+    database: core.database,
+    generatedAt: core.generatedAt,
+  };
+}
 
 function Surface({
   children,
@@ -523,10 +572,12 @@ function SignalPill({
 function AgentHealthPanel({
   agents,
   filter,
+  loading,
   onFilterChange,
 }: {
   agents: AgentHealth[];
   filter: HealthFilter;
+  loading: boolean;
   onFilterChange: (filter: HealthFilter) => void;
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -578,7 +629,15 @@ function AgentHealthPanel({
           </span>
         </div>
       </div>
-      {visibleAgents.length ? (
+      {loading && !agents.length ? (
+        <div className="space-y-3 p-5" aria-live="polite">
+          <div className="h-11 animate-pulse rounded-xl bg-slate-100/85 dark:bg-white/[.05]" />
+          <div className="h-11 animate-pulse rounded-xl bg-slate-100/70 dark:bg-white/[.04]" />
+          <p className="pt-1 text-center text-xs font-semibold text-slate-500 dark:text-slate-400">
+            Updating branch workstation health…
+          </p>
+        </div>
+      ) : visibleAgents.length ? (
         <div className="divide-y divide-slate-100 dark:divide-white/[.06]">
           {visibleAgents.map((agent) => {
             const expanded = expandedId === agent.id;
@@ -927,10 +986,8 @@ function Sidebar({
 
 export default function DashboardClient({
   user,
-  organization,
 }: {
   user: AuthenticatedUser;
-  organization: Organization;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
@@ -940,10 +997,13 @@ export default function DashboardClient({
   const [error, setError] = useState("");
   const [signingOut, setSigningOut] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [detailsRefreshing, setDetailsRefreshing] = useState(false);
   const [healthFilter, setHealthFilter] = useState<HealthFilter>("all");
+  const dataRef = useRef<DashboardData | null>(null);
   const { resolvedTheme, setTheme } = useTheme();
   const { brandTheme } = useBrandTheme();
   const router = useRouter();
+  const cacheKey = dashboardCacheKey(user.id);
 
   const initials =
     user.name
@@ -953,37 +1013,127 @@ export default function DashboardClient({
       .map((part) => part[0]?.toUpperCase())
       .join("") || "VT";
 
+  const updateDashboard = useCallback(
+    (next: DashboardData) => {
+      dataRef.current = next;
+      setData(next);
+      writeClientViewCache(cacheKey, next);
+    },
+    [cacheKey],
+  );
+
+  const handleAccessFailure = useCallback(
+    (code?: string) => {
+      if (code === "ONBOARDING_REQUIRED") {
+        router.replace("/onboarding");
+      } else if (code === "SCANNER_ONLY") {
+        router.replace("/stock-scan");
+      } else if (code === "AUTHENTICATION_REQUIRED") {
+        clearClientViewCache(cacheKey);
+        router.replace("/login");
+      }
+    },
+    [cacheKey, router],
+  );
+
   async function handleSignOut() {
     setSigningOut(true);
+    clearClientViewCache(cacheKey);
     await authClient.signOut();
     router.replace("/login");
     router.refresh();
   }
 
-  const loadSummary = useCallback(async () => {
+  const loadDetails = useCallback(async () => {
+    setDetailsRefreshing(true);
+    try {
+      const response = await fetch("/api/dashboard/details", { cache: "default" });
+      const result = (await response.json()) as DashboardDetailsResponse | { code?: string; message?: string };
+      if (!response.ok || !("ok" in result) || !result.ok) {
+        handleAccessFailure("code" in result ? result.code : undefined);
+        throw new Error("Dashboard workstation details are unavailable.");
+      }
+
+      const current = dataRef.current;
+      if (!current) return;
+      updateDashboard({
+        ...current,
+        summary: { ...current.summary, ...result.summary },
+        generatedAt: result.generatedAt,
+      });
+    } catch (caught) {
+      // The overview remains usable if a secondary health query is delayed or
+      // temporarily unavailable. The next summary refresh retries it.
+      console.warn(
+        "Dashboard details refresh failed:",
+        caught instanceof Error ? caught.message : "Unknown error",
+      );
+    } finally {
+      setDetailsRefreshing(false);
+    }
+  }, [handleAccessFailure, updateDashboard]);
+
+  const loadSummary = useCallback(async ({ force = false }: { force?: boolean } = {}) => {
     setRefreshing(true);
     try {
-      const response = await fetch("/api/dashboard/summary", { cache: "no-store" });
-      const result = (await response.json()) as DashboardData | { message?: string };
-      if (!response.ok || !("ok" in result) || !result.ok) throw new Error("Dashboard data is unavailable.");
-      setData(result);
+      const response = await fetch("/api/dashboard/summary", {
+        // The response is private and tenant-scoped. `default` lets the
+        // browser reuse its short-lived response cache; manual refreshes opt
+        // out so an operator can always request a fresh snapshot.
+        cache: force ? "no-store" : "default",
+      });
+      const result = (await response.json()) as DashboardCoreResponse | { code?: string; message?: string };
+      if (!response.ok || !("ok" in result) || !result.ok) {
+        handleAccessFailure("code" in result ? result.code : undefined);
+        throw new Error("Dashboard data is unavailable.");
+      }
+      updateDashboard(mergeDashboardCore(result, dataRef.current));
       setError("");
+      void loadDetails();
     } catch {
-      setError("The dashboard could not reach Neon. Check the API terminal output.");
+      setError(
+        dataRef.current
+          ? "Showing your most recent dashboard data. Refresh will retry automatically."
+          : "The dashboard could not reach Neon. Check the API terminal output.",
+      );
     } finally {
       setRefreshing(false);
     }
-  }, []);
+  }, [handleAccessFailure, loadDetails, updateDashboard]);
 
   useEffect(() => {
     setMounted(true);
     setCurrentDate(new Intl.DateTimeFormat("en-PH", { dateStyle: "full", timeZone: "Asia/Manila" }).format(new Date()));
-    void loadSummary();
-  }, [loadSummary]);
+    const cached = readClientViewCache<DashboardData>(cacheKey);
+    if (cached) {
+      dataRef.current = cached.value;
+      setData(cached.value);
+      setError("");
+    }
+
+    const cacheAge = cached ? Date.now() - cached.savedAt : Number.POSITIVE_INFINITY;
+    if (!cached || cacheAge >= dashboardCacheFreshForMs) {
+      void loadSummary({ force: Boolean(cached) });
+      return;
+    }
+
+    const timer = window.setTimeout(
+      () => void loadSummary({ force: true }),
+      Math.max(1, dashboardCacheFreshForMs - cacheAge),
+    );
+    return () => window.clearTimeout(timer);
+  }, [cacheKey, loadSummary]);
 
   const summary = data?.summary ?? emptyDashboard;
+  const organization = data?.organization ?? {
+    name: "VisionTime",
+    role: "Workspace",
+    timezone: "Asia/Manila",
+    currency: "PHP",
+  };
   const connected = data?.database.status === "connected";
   const loading = !data && !error;
+  const detailsLoading = detailsRefreshing && !summary.agentHealth.length;
   const focusHealth = (filter: HealthFilter) => {
     setHealthFilter(filter);
     window.requestAnimationFrame(() => document.getElementById("branch-health")?.scrollIntoView({ behavior: "smooth", block: "start" }));
@@ -1097,7 +1247,7 @@ export default function DashboardClient({
                   : "Checking Neon"}
             </div>
 
-            <button type="button" onClick={() => void loadSummary()} disabled={refreshing} aria-label="Refresh dashboard" title="Refresh dashboard" className="apple-glass-control apple-press grid size-10 place-items-center rounded-2xl text-slate-600 hover:text-blue-700 disabled:opacity-50 dark:text-slate-300"><RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} /></button>
+            <button type="button" onClick={() => void loadSummary({ force: true })} disabled={refreshing} aria-label="Refresh dashboard" title="Refresh dashboard" className="apple-glass-control apple-press grid size-10 place-items-center rounded-2xl text-slate-600 hover:text-blue-700 disabled:opacity-50 dark:text-slate-300"><RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} /></button>
 
             <details className="relative">
               <summary className="apple-glass-control apple-press grid size-10 cursor-pointer list-none place-items-center rounded-2xl text-slate-600 marker:content-none [&::-webkit-details-marker]:hidden dark:text-slate-300">
@@ -1175,7 +1325,9 @@ export default function DashboardClient({
               </p>
             </div>
             <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500">
-              {summary.agentHealth.length
+              {detailsLoading
+                ? "Updating branch workstation health…"
+                : summary.agentHealth.length
                 ? `${summary.agentHealth.length} branch workstation${summary.agentHealth.length === 1 ? "" : "s"} reporting`
                 : "No workstation reporting yet"}
             </p>
@@ -1196,7 +1348,7 @@ export default function DashboardClient({
             onlineAgents={summary.onlineAgents}
             cameras={summary.cameras}
             attentionCount={attentionAgents.length}
-            loading={loading}
+            loading={loading || (detailsRefreshing && !summary.inventoryTracking.length)}
             onOpenAttendance={() => router.push("/attendance")}
             onOpenEmployees={() => router.push("/employees")}
             onOpenInventory={() => router.push("/inventory")}
@@ -1204,7 +1356,7 @@ export default function DashboardClient({
             onOpenHealth={() => focusHealth("all")}
           />
 
-          <AgentHealthPanel agents={summary.agentHealth} filter={healthFilter} onFilterChange={setHealthFilter} />
+          <AgentHealthPanel agents={summary.agentHealth} filter={healthFilter} loading={detailsLoading} onFilterChange={setHealthFilter} />
 
           <footer className="mt-5 flex flex-col gap-2 border-t border-slate-200/80 py-5 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between dark:border-white/10"><p>VisionTime operations overview</p><p>{connected ? "Live workspace data" : "Reconnecting to workspace data"}</p></footer>
         </main>

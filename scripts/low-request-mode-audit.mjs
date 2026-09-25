@@ -20,6 +20,7 @@ const enrollment = read("src/app/face-enrollment/face-enrollment-client.tsx");
 const cameras = read("src/app/cameras/cameras-client.tsx");
 const dashboardClient = read("src/app/dashboard/dashboard-client.tsx");
 const dashboard = read("src/app/api/dashboard/summary/route.ts");
+const dashboardDetails = read("src/app/api/dashboard/details/route.ts");
 const attendanceRoute = read("src/app/api/attendance/route.ts");
 const camerasRoute = read("src/app/api/cameras/route.ts");
 const enrollmentRoute = read("src/app/api/face-enrollment/route.ts");
@@ -76,7 +77,7 @@ requireText(dashboardClient, 'cache: "default"', "dashboard does not use the pri
 requireText(privateCache, "private, max-age=", "private browser cache header is missing");
 requireText(privateCache, '"Vary": "Cookie, Authorization"', "private cache is not credential-varying");
 for (const [name, source, seconds] of [
-  ["Dashboard", dashboard, 60],
+  ["Dashboard", dashboard, 20],
   ["Attendance", attendanceRoute, 30],
   ["Cameras", camerasRoute, 120],
   ["Face enrollment", enrollmentRoute, 60],
@@ -95,9 +96,10 @@ for (const [name, source] of [
   }
 }
 
-requireText(dashboard, "pool.query<SummaryCounts>", "dashboard does not use the consolidated summary query");
-if (dashboard.includes("const [\n      employeeRows,")) {
-  throw new Error("Smart Cache audit failed: legacy seven-query dashboard summary remains");
+requireText(dashboard, "loadDashboardCore", "dashboard does not use the lightweight core summary query");
+requireText(dashboardDetails, "loadDashboardDetails", "dashboard details are not deferred behind a secondary request");
+if (dashboard.includes("loadDashboardDetails")) {
+  throw new Error("Smart Cache audit failed: dashboard core still blocks on secondary workstation details");
 }
 
 console.log("Smart Cache audit passed: browser cache is private, protected config remains local, and attendance event sync stays immediate.");

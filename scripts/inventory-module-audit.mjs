@@ -30,7 +30,7 @@ const sql = files["VisionTime_Inventory_Module.sql"];
 
 const checks = [
   [api.includes("auth.api.getSession") && scan.includes("auth.api.getSession") && importer.includes("auth.api.getSession"), "Inventory APIs lack session authentication."],
-  [api.includes("getTenantContext") && scan.includes("getTenantContext") && importer.includes("getTenantContext"), "Inventory APIs lack tenant context."],
+  [(api.includes("getTenantContext") || api.includes("getTenantAuthorizationContext")) && scan.includes("getTenantContext") && importer.includes("getTenantContext"), "Inventory APIs lack tenant context."],
   [api.includes("canAccessBranch") && scan.includes("canAccessBranch"), "Inventory APIs lack branch-scope authorization."],
   [api.includes("company_id = $1") && scan.includes("company_id = $1") && importer.includes("company_id = $1"), "Inventory queries are not explicitly company-scoped."],
   [api.includes("consumeRateLimit") && scan.includes("consumeRateLimit") && importer.includes("consumeRateLimit"), "Inventory APIs lack durable rate limiting."],

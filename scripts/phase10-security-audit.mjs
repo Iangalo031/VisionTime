@@ -40,8 +40,10 @@ for (const path of routes) {
     }
     continue;
   }
-  if (!source.includes("auth.api.getSession")) failures.push(`${name}: protected API lacks session authentication`);
-  if (!name.includes("/api/onboarding/") && !source.includes("getTenantContext")) {
+  const hasSessionAuthentication = source.includes("auth.api.getSession") || source.includes("getDashboardAccess");
+  const hasTenantContext = source.includes("getTenantContext") || source.includes("getTenantAuthorizationContext") || source.includes("getDashboardAccess");
+  if (!hasSessionAuthentication) failures.push(`${name}: protected API lacks session authentication`);
+  if (!name.includes("/api/onboarding/") && !hasTenantContext) {
     failures.push(`${name}: protected API lacks tenant context`);
   }
   if (/\b(pool|client)\.query\b/.test(source) && !/company_id|companyId/.test(source)) {

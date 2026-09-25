@@ -523,7 +523,7 @@ export default function EmployeesClient({
     if (branchId) parameters.set("branchId", branchId);
 
     try {
-      const response = await fetch(`/api/employees?${parameters}`, { cache: "no-store" });
+      const response = await fetch(`/api/employees?${parameters}`, { cache: "default" });
       const result = (await response.json()) as EmployeeResponse | { message?: string };
       if (!response.ok || !("ok" in result) || !result.ok) {
         throw new Error("message" in result ? result.message : "Unable to load employees.");

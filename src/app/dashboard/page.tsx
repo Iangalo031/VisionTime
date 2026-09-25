@@ -2,7 +2,6 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import DashboardClient from "./dashboard-client";
 import { auth } from "@/lib/auth";
-import { getAuthorizationMap, getTenantContext } from "@/lib/tenant";
 
 export default async function DashboardPage() {
   const session = await auth.api.getSession({
@@ -13,28 +12,15 @@ export default async function DashboardPage() {
     redirect("/login");
   }
 
-  const tenant = await getTenantContext(session.user.id);
-
-  if (!tenant) {
-    redirect("/onboarding");
-  }
-
-  const authorization = await getAuthorizationMap(tenant);
-  if (authorization["inventory.consume"] && !authorization["inventory.view"]) {
-    redirect("/stock-scan");
-  }
-
+  // Tenant and permission resolution happens once in the summary API. Keeping
+  // this route to a single session lookup lets client navigation render its
+  // cached dashboard immediately instead of waiting for duplicate DB work.
   return (
     <DashboardClient
       user={{
+        id: session.user.id,
         name: session.user.name,
         email: session.user.email,
-      }}
-      organization={{
-        name: tenant.companyName,
-        role: tenant.roleName,
-        timezone: tenant.companyTimezone,
-        currency: tenant.companyCurrency,
       }}
     />
   );

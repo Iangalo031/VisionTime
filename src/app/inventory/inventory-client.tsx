@@ -1,16 +1,32 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   AlertTriangle, ArrowLeft, Boxes, Check, Download, FileUp, History, LoaderCircle,
   PackageCheck, Plus, RefreshCw, ScanBarcode, Search,
   ShoppingCart, Upload, UserRoundCheck, Copy, X, ChevronLeft,
-  ChevronRight, ChevronDown, MoreHorizontal, CircleAlert, ListFilter,
+  ChevronRight, ChevronDown, MoreHorizontal, CircleAlert, ListFilter, Megaphone,
 } from "lucide-react";
 import { inventoryCsvHeader } from "@/lib/inventory";
-import BranchBroadcastControl from "./branch-broadcast-control";
-import BulkManualOrder, { PhotoUpload } from "./bulk-manual-order";
+import {
+  readClientViewCache,
+  writeClientViewCache,
+} from "@/lib/client-view-cache";
+import PhotoUpload from "./photo-upload";
+
+// These are operator-only controls. Loading them only when they are rendered
+// keeps LiveKit, microphone code, and the large ordering UI out of the first
+// Inventory bundle.
+const BranchBroadcastControl = dynamic(
+  () => import("./branch-broadcast-control"),
+  { ssr: false },
+);
+const BulkManualOrder = dynamic(
+  () => import("./bulk-manual-order"),
+  { ssr: false },
+);
 
 type Branch = { id: string; code: string; name: string };
 type Item = {
@@ -47,6 +63,15 @@ type InventoryData = {
 type Tab = "items" | "low" | "orders" | "movements" | "import" | "access";
 type Notice = { type: "success" | "error"; text: string } | null;
 const ITEMS_PER_PAGE = 25;
+const inventoryCacheFreshForMs = 15_000;
+
+function inventoryCacheKey(userId: string, branchId = "") {
+  return `visiontime.inventory.v2:${userId}:${branchId || "latest"}`;
+}
+
+function inventoryViewForTab(tab: Tab): "items" | "orders" | "movements" {
+  return tab === "orders" || tab === "movements" ? tab : "items";
+}
 
 function number(value: number) {
   return new Intl.NumberFormat("en-PH", { maximumFractionDigits: 4 }).format(value);
@@ -64,6 +89,39 @@ function Surface({ children, className = "" }: { children: ReactNode; className?
   return <section className={`apple-glass rounded-[22px] ${className}`}>{children}</section>;
 }
 
+function BroadcastLauncher({
+  branchId,
+  branchName,
+  enabled,
+}: {
+  branchId: string;
+  branchName: string;
+  enabled: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!enabled) return null;
+  if (open) {
+    return (
+      <BranchBroadcastControl
+        branchId={branchId}
+        branchName={branchName}
+        enabled={enabled}
+      />
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => setOpen(true)}
+      className="inline-flex h-10 items-center gap-2 rounded-xl bg-amber-400 px-4 text-xs font-black text-slate-950"
+      title={`Prepare broadcast to ${branchName}`}
+    >
+      <Megaphone className="size-4" />
+      Broadcast
+    </button>
+  );
+}
+
 function CatalogThumbnail({ item }: { item: Item }) {
   const [failed, setFailed] = useState(false);
   const initials = item.name.trim().slice(0, 2).toUpperCase() || "IT";
@@ -77,7 +135,7 @@ async function readPayload(response: Response) {
   return payload;
 }
 
-export default function InventoryClient({ organization }: { organization: { name: string; currency: string } }) {
+export default function InventoryClient({ userId }: { userId: string }) {
   const [data, setData] = useState<InventoryData | null>(null);
   const [selectedBranchId, setSelectedBranchId] = useState("");
   const [tab, setTab] = useState<Tab>("items");
@@ -101,23 +159,77 @@ export default function InventoryClient({ organization }: { organization: { name
   const scannerBuffer = useRef("");
   const scannerLastKey = useRef(0);
 
-  const load = useCallback(async (branchId = "") => {
+  const applyInventory = useCallback((result: InventoryData, view: "items" | "orders" | "movements") => {
+    setData((current) => {
+      const merged = current && current.selectedBranchId === result.selectedBranchId
+        ? {
+            ...result,
+            movements: view === "movements" ? result.movements : current.movements,
+            orders: view === "orders" ? result.orders : current.orders,
+          }
+        : result;
+      writeClientViewCache(inventoryCacheKey(userId, merged.selectedBranchId), merged);
+      // A compact "latest" entry makes returning to Inventory immediate even
+      // before we know the selected branch from the new component instance.
+      writeClientViewCache(inventoryCacheKey(userId), merged);
+      return merged;
+    });
+    setSelectedBranchId(result.selectedBranchId);
+    setSelectedLow(new Set());
+  }, [userId]);
+
+  const load = useCallback(async (
+    branchId = "",
+    { force = false, view = "items" }: { force?: boolean; view?: "items" | "orders" | "movements" } = {},
+  ) => {
+    const cacheKey = inventoryCacheKey(userId, branchId);
+    const cached = force || view !== "items" ? null : readClientViewCache<InventoryData>(cacheKey);
+    const cacheAge = cached ? Date.now() - cached.savedAt : Number.POSITIVE_INFINITY;
+
+    if (cached && cacheAge < inventoryCacheFreshForMs) {
+      applyInventory(cached.value, "items");
+      setLoading(false);
+      return cached.value;
+    }
+
     setLoading(true);
     try {
-      const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : "";
-      const response = await fetch(`/api/inventory${query}`, { cache: "no-store" });
+      const parameters = new URLSearchParams({ view });
+      if (branchId) parameters.set("branchId", branchId);
+      const response = await fetch(`/api/inventory?${parameters}`, {
+        cache: force ? "no-store" : "default",
+      });
       const result = await readPayload(response) as unknown as InventoryData;
-      setData(result);
-      setSelectedBranchId(result.selectedBranchId);
-      setSelectedLow(new Set());
+      applyInventory(result, view);
+      return result;
     } catch (error) {
       setNotice({ type: "error", text: error instanceof Error ? error.message : "Unable to load inventory." });
+      return null;
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applyInventory, userId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (!data || loading) return;
+    // The most common Inventory exit is the Back-to-Dashboard control. Warm
+    // only the lightweight dashboard core after this page is already stable;
+    // the response is private and short-lived, so the return navigation can
+    // render metrics without another network wait.
+    const timer = window.setTimeout(() => {
+      void fetch("/api/dashboard/summary", { cache: "default" }).catch(() => undefined);
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [data, loading]);
+
+  const selectTab = useCallback((nextTab: Tab) => {
+    setTab(nextTab);
+    if (nextTab === "orders" || nextTab === "movements") {
+      void load(selectedBranchId, { view: nextTab });
+    }
+  }, [load, selectedBranchId]);
 
   const lookupBarcode = useCallback(async (rawBarcode: string, automatic = false) => {
     const barcode = rawBarcode.trim();
@@ -173,7 +285,7 @@ export default function InventoryClient({ organization }: { organization: { name
       const response = await fetch("/api/inventory", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const payload = await readPayload(response);
       setNotice({ type: "success", text: typeof payload.orderNumber === "string" ? `${success} ${payload.orderNumber}` : success });
-      await load(selectedBranchId);
+      await load(selectedBranchId, { force: true, view: inventoryViewForTab(tab) });
       return true;
     } catch (error) {
       setNotice({ type: "error", text: error instanceof Error ? error.message : "Unable to save inventory." });
@@ -224,22 +336,23 @@ export default function InventoryClient({ organization }: { organization: { name
   }, [filteredItems, itemPage, itemPageCount]);
   const lowItems = useMemo(() => (data?.items ?? []).filter((item) => item.active && item.stockStatus !== "OK"), [data?.items]);
   const currentBranch = data?.branches.find((branch) => branch.id === selectedBranchId);
-  const currency = data?.organization.currency ?? organization.currency;
+  const organization = data?.organization ?? { name: "VisionTime", currency: "PHP" };
+  const currency = organization.currency;
 
   useEffect(() => { setItemPage(1); }, [categoryFilter, search, selectedBranchId]);
 
   return <div className="apple-glass-page min-h-screen text-slate-900 dark:text-slate-100">
     <header className="apple-glass-nav sticky top-0 z-30 border-b">
       <div className="mx-auto flex h-16 max-w-[1800px] items-center gap-3 px-4 sm:px-6 lg:px-8">
-        <Link href="/dashboard" className="apple-glass-control apple-press grid size-10 place-items-center rounded-xl text-slate-700 hover:text-emerald-700 dark:text-slate-200"><ArrowLeft className="size-5" /></Link>
+        <Link href="/dashboard" prefetch className="apple-glass-control apple-press grid size-10 place-items-center rounded-xl text-slate-700 hover:text-emerald-700 dark:text-slate-200"><ArrowLeft className="size-5" /></Link>
         {data && <form onSubmit={(event) => { event.preventDefault(); void lookupBarcode(manualBarcode); }} className="hidden items-center gap-1 lg:flex"><div className={`relative flex h-10 w-64 items-center rounded-xl px-3 transition xl:w-72 ${scannerDetected ? "border border-emerald-300 bg-emerald-50 dark:border-emerald-400/30 dark:bg-emerald-400/10" : "apple-glass-input"}`}><ScanBarcode className={`mr-2 size-4 shrink-0 ${scannerDetected ? "text-emerald-600 dark:text-emerald-300" : "text-slate-400"}`} /><input value={manualBarcode} onChange={(event) => setManualBarcode(event.target.value)} placeholder={scannerDetected ? "Barcode received" : "Quick scan barcode"} className="min-w-0 flex-1 bg-transparent text-xs font-semibold outline-none placeholder:text-slate-400" /></div><button type="submit" disabled={busy === "scan" || !manualBarcode.trim()} aria-label="Find scanned item" className="apple-press grid size-10 place-items-center rounded-xl bg-emerald-600 text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-500 disabled:opacity-50">{busy === "scan" ? <LoaderCircle className="size-4 animate-spin" /> : <Search className="size-4" />}</button></form>}
         <div className="grid size-10 place-items-center rounded-xl bg-emerald-600 text-white shadow-lg shadow-emerald-500/20"><Boxes className="size-5" /></div>
         <div className="min-w-0 flex-1"><p className="text-sm font-black tracking-[-.02em]">Inventory</p><p className="truncate text-[11px] text-slate-500">{organization.name} · branch stock control</p></div>
-        {data && <select value={selectedBranchId} onChange={(event) => { setSelectedBranchId(event.target.value); void load(event.target.value); }} className="apple-glass-control h-10 max-w-48 rounded-xl px-3 text-xs font-bold">
+        {data && <select value={selectedBranchId} onChange={(event) => { setSelectedBranchId(event.target.value); void load(event.target.value, { view: inventoryViewForTab(tab) }); }} className="apple-glass-control h-10 max-w-48 rounded-xl px-3 text-xs font-bold">
           {data.branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
         </select>}
-        {data && <BranchBroadcastControl branchId={selectedBranchId} branchName={currentBranch?.name ?? "selected branch"} enabled={data.capabilities.broadcast} />}
-        <button onClick={() => void load(selectedBranchId)} aria-label="Refresh inventory" className="apple-glass-control apple-press grid size-10 place-items-center rounded-xl text-slate-600 hover:text-emerald-700 dark:text-slate-300"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button>
+        {data && <BroadcastLauncher branchId={selectedBranchId} branchName={currentBranch?.name ?? "selected branch"} enabled={data.capabilities.broadcast} />}
+        <button onClick={() => void load(selectedBranchId, { force: true, view: inventoryViewForTab(tab) })} aria-label="Refresh inventory" className="apple-glass-control apple-press grid size-10 place-items-center rounded-xl text-slate-600 hover:text-emerald-700 dark:text-slate-300"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button>
       </div>
     </header>
 
@@ -265,7 +378,7 @@ export default function InventoryClient({ organization }: { organization: { name
           ["items", "Items", Boxes], ["low", `Low stock (${lowItems.length})`, AlertTriangle],
           ["orders", "Purchase orders", ShoppingCart], ["movements", "Movements", History], ["import", "CSV import", FileUp],
           ["access", "Employee access", UserRoundCheck],
-        ] as Array<[Tab, string, typeof Boxes]>).map(([value, label, Icon]) => <button key={value} onClick={() => setTab(value)} className={`apple-press inline-flex h-9 shrink-0 items-center gap-2 rounded-[13px] px-3 text-xs font-black transition ${tab === value ? "apple-segment-active text-emerald-700 dark:text-emerald-200" : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"}`}><Icon className="size-4" />{label}</button>)}
+        ] as Array<[Tab, string, typeof Boxes]>).map(([value, label, Icon]) => <button key={value} onClick={() => selectTab(value)} className={`apple-press inline-flex h-9 shrink-0 items-center gap-2 rounded-[13px] px-3 text-xs font-black transition ${tab === value ? "apple-segment-active text-emerald-700 dark:text-emerald-200" : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"}`}><Icon className="size-4" />{label}</button>)}
       </div>
 
       {!data?.branches.length && !loading && <Surface className="mt-5 p-12 text-center"><Boxes className="mx-auto size-10 text-slate-300" /><p className="mt-3 font-black">No accessible branch</p><p className="mt-1 text-sm text-slate-500">Create an active branch or ask the company Owner for branch inventory access.</p></Surface>}
@@ -293,7 +406,7 @@ export default function InventoryClient({ organization }: { organization: { name
                   <td className="px-4 py-3 text-right text-xs font-bold tabular-nums">{money(item.cost, currency)}<p className="mt-0.5 text-[10px] font-normal text-slate-400">per {item.unit}</p></td>
                   <td className="px-4 py-3 text-right"><p className={`text-sm font-black tabular-nums ${item.stockStatus === "OUT_OF_STOCK" ? "text-rose-600" : item.stockStatus === "LOW_STOCK" ? "text-amber-600" : "text-slate-900 dark:text-white"}`}>{number(item.available)} <span className="text-[10px] font-bold text-slate-400">{item.unit}</span></p><p className="mt-0.5 text-[10px] text-slate-400">Reorder {number(item.reorderLevel)} · Target {number(item.targetStock)}</p></td>
                   <td className="px-4 py-3"><span className={`inline-flex rounded-full px-2.5 py-1 text-[9px] font-black uppercase tracking-wide ${item.stockStatus === "OK" ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300" : item.stockStatus === "LOW_STOCK" ? "bg-amber-50 text-amber-700 dark:bg-amber-400/10 dark:text-amber-300" : "bg-rose-50 text-rose-700 dark:bg-rose-400/10 dark:text-rose-300"}`}>{item.stockStatus.replaceAll("_", " ")}</span></td>
-                  <td className="px-5 py-3 text-right"><div className="flex items-center justify-end gap-2">{data.capabilities.manageStock && <button onClick={() => setStockItem({ item, source: "MANUAL" })} className="apple-glass-control apple-press h-9 rounded-lg px-3 text-xs font-black text-emerald-700 dark:text-emerald-300">Edit stock</button>}{data.capabilities.manageCatalog && <details className="relative text-left"><summary className="apple-glass-control apple-press grid size-9 cursor-pointer list-none place-items-center rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-300"><MoreHorizontal className="size-4" /></summary><div className="apple-glass absolute right-0 z-20 mt-2 w-44 rounded-xl p-1.5"><button onClick={() => setItemModal(item)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-bold hover:bg-white/70 dark:hover:bg-white/5">Edit item</button><div className="px-2 py-1"><PhotoUpload itemId={item.id} onSaved={() => load(selectedBranchId)} /></div><button onClick={() => setRemovalItem(item)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-bold text-rose-600 hover:bg-rose-50/70 dark:hover:bg-rose-400/10">Delete / archive</button></div></details>}</div></td>
+                  <td className="px-5 py-3 text-right"><div className="flex items-center justify-end gap-2">{data.capabilities.manageStock && <button onClick={() => setStockItem({ item, source: "MANUAL" })} className="apple-glass-control apple-press h-9 rounded-lg px-3 text-xs font-black text-emerald-700 dark:text-emerald-300">Edit stock</button>}{data.capabilities.manageCatalog && <details className="relative text-left"><summary className="apple-glass-control apple-press grid size-9 cursor-pointer list-none place-items-center rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-300"><MoreHorizontal className="size-4" /></summary><div className="apple-glass absolute right-0 z-20 mt-2 w-44 rounded-xl p-1.5"><button onClick={() => setItemModal(item)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-bold hover:bg-white/70 dark:hover:bg-white/5">Edit item</button><div className="px-2 py-1"><PhotoUpload itemId={item.id} onSaved={async () => { await load(selectedBranchId, { force: true }); }} /></div><button onClick={() => setRemovalItem(item)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-bold text-rose-600 hover:bg-rose-50/70 dark:hover:bg-rose-400/10">Delete / archive</button></div></details>}</div></td>
                 </tr>)}
                 {!filteredItems.length && <tr><td colSpan={6} className="p-12 text-center"><CircleAlert className="mx-auto size-7 text-slate-300" /><p className="mt-3 text-sm font-bold text-slate-600 dark:text-slate-300">No matching inventory item.</p><p className="mt-1 text-xs text-slate-400">Try another name, SKU, or barcode.</p></td></tr>}
               </tbody>
@@ -304,7 +417,7 @@ export default function InventoryClient({ organization }: { organization: { name
         </Surface>}
 
         {tab === "low" && <Surface className="mt-5 overflow-hidden"><div className="border-b border-slate-200 p-5 dark:border-white/10"><h2 className="font-black">Suggested low-stock order</h2><p className="mt-1 text-xs text-slate-500">Suggested quantity = target stock minus current available stock. Rechecked by the server before creating an order.</p></div>
-          {lowItems.length ? <><div className="grid gap-3 border-b border-slate-200 p-5 dark:border-white/10 lg:grid-cols-[1fr_1fr_auto]"><input value={supplierName} onChange={(event) => setSupplierName(event.target.value)} placeholder="Supplier name (optional)" className="h-11 rounded-xl border border-slate-200 px-3 text-sm dark:border-white/10 dark:bg-white/5" /><input value={orderNote} onChange={(event) => setOrderNote(event.target.value)} placeholder="Order note (optional)" className="h-11 rounded-xl border border-slate-200 px-3 text-sm dark:border-white/10 dark:bg-white/5" /><button disabled={!data.capabilities.order || !selectedLow.size || busy === "CREATE_LOW_STOCK_ORDER"} onClick={async () => { const ok = await action({ action: "CREATE_LOW_STOCK_ORDER", branchId: selectedBranchId, itemIds: [...selectedLow], supplierName, note: orderNote }, "Draft order created:"); if (ok) { setSupplierName(""); setOrderNote(""); setTab("orders"); } }} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-black text-white disabled:opacity-50"><ShoppingCart className="size-4" />Accept selected ({selectedLow.size})</button></div>
+          {lowItems.length ? <><div className="grid gap-3 border-b border-slate-200 p-5 dark:border-white/10 lg:grid-cols-[1fr_1fr_auto]"><input value={supplierName} onChange={(event) => setSupplierName(event.target.value)} placeholder="Supplier name (optional)" className="h-11 rounded-xl border border-slate-200 px-3 text-sm dark:border-white/10 dark:bg-white/5" /><input value={orderNote} onChange={(event) => setOrderNote(event.target.value)} placeholder="Order note (optional)" className="h-11 rounded-xl border border-slate-200 px-3 text-sm dark:border-white/10 dark:bg-white/5" /><button disabled={!data.capabilities.order || !selectedLow.size || busy === "CREATE_LOW_STOCK_ORDER"} onClick={async () => { const ok = await action({ action: "CREATE_LOW_STOCK_ORDER", branchId: selectedBranchId, itemIds: [...selectedLow], supplierName, note: orderNote }, "Draft order created:"); if (ok) { setSupplierName(""); setOrderNote(""); selectTab("orders"); } }} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-black text-white disabled:opacity-50"><ShoppingCart className="size-4" />Accept selected ({selectedLow.size})</button></div>
             <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left"><thead><tr className="border-b border-slate-200 text-[10px] font-black uppercase tracking-wider text-slate-400 dark:border-white/10"><th className="px-5 py-4"><input type="checkbox" checked={selectedLow.size === lowItems.length} onChange={(event) => setSelectedLow(event.target.checked ? new Set(lowItems.map((item) => item.id)) : new Set())} /></th><th className="px-4 py-4">Item</th><th className="px-4 py-4 text-right">Available</th><th className="px-4 py-4 text-right">Target</th><th className="px-5 py-4 text-right">Suggested order</th></tr></thead><tbody>{lowItems.map((item) => <tr key={item.id} className="border-b border-slate-100 dark:border-white/5"><td className="px-5 py-4"><input type="checkbox" checked={selectedLow.has(item.id)} onChange={(event) => setSelectedLow((current) => { const next = new Set(current); if (event.target.checked) next.add(item.id); else next.delete(item.id); return next; })} /></td><td className="px-4 py-4"><p className="font-black">{item.name}</p><p className="text-xs text-slate-500">{item.sku}</p></td><td className="px-4 py-4 text-right font-black text-rose-600">{number(item.available)}</td><td className="px-4 py-4 text-right">{number(item.targetStock)}</td><td className="px-5 py-4 text-right font-black text-emerald-700">{number(item.suggestedQuantity)} {item.unit}</td></tr>)}</tbody></table></div></> : <div className="p-12 text-center"><Check className="mx-auto size-10 text-emerald-500" /><p className="mt-3 font-black">Stock levels look good</p><p className="mt-1 text-sm text-slate-500">No active item is at or below its reorder level.</p></div>}
         </Surface>}
 
@@ -312,7 +425,7 @@ export default function InventoryClient({ organization }: { organization: { name
 
         {tab === "movements" && <Surface className="mt-5 overflow-hidden"><div className="border-b border-slate-200 p-5 dark:border-white/10"><h2 className="font-black">Append-only stock history</h2><p className="mt-1 text-xs text-slate-500">Every stock change records the old and new quantity, source, user, and reference.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left"><thead><tr className="border-b border-slate-200 text-[10px] font-black uppercase tracking-wider text-slate-400 dark:border-white/10"><th className="px-5 py-4">Time</th><th className="px-4 py-4">Item</th><th className="px-4 py-4">Type</th><th className="px-4 py-4 text-right">Quantity</th><th className="px-4 py-4 text-right">Before → after</th><th className="px-5 py-4">Reference</th></tr></thead><tbody>{data.movements.map((movement) => <tr key={movement.id} className="border-b border-slate-100 text-sm dark:border-white/5"><td className="px-5 py-4 text-xs text-slate-500">{when(movement.createdAt)}</td><td className="px-4 py-4"><p className="font-bold">{movement.itemName}</p><p className="text-xs text-slate-500">{movement.sku} · {movement.createdBy || movement.source}</p></td><td className="px-4 py-4 text-xs font-black">{movement.movementType.replaceAll("_", " ")}</td><td className="px-4 py-4 text-right font-black">{number(movement.quantity)}</td><td className="px-4 py-4 text-right">{number(movement.previousQuantity)} → <b>{number(movement.newQuantity)}</b></td><td className="px-5 py-4 text-xs text-slate-500">{movement.reference || movement.note || "—"}</td></tr>)}{!data.movements.length && <tr><td colSpan={6} className="p-12 text-center text-sm text-slate-500">No stock movements for this branch.</td></tr>}</tbody></table></div></Surface>}
 
-        {tab === "import" && <CsvImport canImport={data.capabilities.import} busy={busy} setBusy={setBusy} setNotice={setNotice} onImported={() => load(selectedBranchId)} />}
+        {tab === "import" && <CsvImport canImport={data.capabilities.import} busy={busy} setBusy={setBusy} setNotice={setNotice} onImported={async () => { await load(selectedBranchId, { force: true }); }} />}
         {tab === "access" && <EmployeeAccess canManage={data.capabilities.manageCatalog} setNotice={setNotice} />}
       </> : null}
     </main>
@@ -320,7 +433,7 @@ export default function InventoryClient({ organization }: { organization: { name
     {itemModal && data && <ItemModal item={itemModal} categories={data.categories.map((category) => category.name)} busy={Boolean(busy)} onClose={() => setItemModal(null)} onSave={async (item) => { const editing = itemModal !== "new"; const ok = await action({ action: editing ? "UPDATE_ITEM" : "CREATE_ITEM", itemId: editing ? itemModal.id : undefined, item }, editing ? "Item updated." : "Item created."); if (ok) setItemModal(null); }} />}
     {removalItem && <RemoveItemModal item={removalItem} busy={Boolean(busy)} onClose={() => setRemovalItem(null)} onConfirm={async () => { const ok = await action({ action: "REMOVE_ITEM", itemId: removalItem.id }, "Item removed from active inventory."); if (ok) setRemovalItem(null); }} />}
     {clearCatalog && <ClearInventoryModal busy={Boolean(busy)} onClose={() => setClearCatalog(false)} onConfirm={async (mode, password) => { const reset = mode === "reset"; const ok = await action({ action: reset ? "RESET_INVENTORY_WORKSPACE" : "ARCHIVE_ALL_ITEMS", confirmation: reset ? "RESET INVENTORY" : "DELETE ALL", password }, reset ? "Inventory workspace reset." : "All inventory items were archived."); if (ok) setClearCatalog(false); }} />}
-    {bulkOrder && data && <BulkManualOrder key={selectedBranchId} items={data.items} branchName={currentBranch?.name || "Selected branch"} busy={Boolean(busy)} onClose={() => setBulkOrder(false)} onSave={async values => { const ok = await action({action:"CREATE_MANUAL_ORDER", branchId:selectedBranchId, ...values}, "Draft order created:"); if(ok) {setBulkOrder(false); setTab("orders");} return ok; }} />}
+    {bulkOrder && data && <BulkManualOrder key={selectedBranchId} items={data.items} branchName={currentBranch?.name || "Selected branch"} busy={Boolean(busy)} onClose={() => setBulkOrder(false)} onSave={async values => { const ok = await action({action:"CREATE_MANUAL_ORDER", branchId:selectedBranchId, ...values}, "Draft order created:"); if(ok) {setBulkOrder(false); selectTab("orders");} return ok; }} />}
     {editingOrder && <PurchaseOrderEditModal order={editingOrder} busy={Boolean(busy)} onClose={() => setEditingOrder(null)} onDownload={() => downloadPurchaseOrdersCsv(editingOrder)} onSave={async (values) => { const ok = await action({ action: "UPDATE_ORDER", orderId: editingOrder.id, ...values }, "Purchase order updated."); if (ok) setEditingOrder(null); }} />}
     {stockItem && <StockModal selected={stockItem} busy={Boolean(busy)} onClose={() => setStockItem(null)} onSave={async (values) => { const ok = await action({ action: "STOCK_MOVEMENT", branchId: selectedBranchId, itemId: stockItem.item.id, source: stockItem.source, barcode: stockItem.item.barcode, ...values }, "Stock updated."); if (ok) setStockItem(null); }} />}
   </div>;

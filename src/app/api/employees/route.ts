@@ -6,10 +6,10 @@ import {
   salaryColumns,
 } from "@/lib/employee-validation";
 import { pool } from "@/lib/postgres";
+import { privateResponseCache } from "@/lib/private-response-cache";
 import {
   canAccessBranch,
-  getAuthorizationMap,
-  getTenantContext,
+  getTenantAuthorizationContext,
   type PermissionScope,
 } from "@/lib/tenant";
 
@@ -30,13 +30,13 @@ async function requestContext(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session) return null;
 
-  const tenant = await getTenantContext(session.user.id);
-  if (!tenant) return null;
+  const access = await getTenantAuthorizationContext(session.user.id);
+  if (!access) return null;
 
   return {
     session,
-    tenant,
-    authorization: await getAuthorizationMap(tenant),
+    tenant: access.tenant,
+    authorization: access.authorization,
   };
 }
 
@@ -119,11 +119,40 @@ export async function GET(request: Request) {
   const salaryCompanyWide = salaryScope?.companyWide ?? false;
   const salaryBranchIds = salaryScope?.branchIds ?? [];
 
+  const allEmployeeScopes = unionScopes([
+    viewScope,
+    authorization["employees.create"],
+    authorization["employees.update"],
+  ]);
+  const branchParameters: unknown[] = [tenant.companyId];
+  let branchCondition = "";
+
+  if (!allEmployeeScopes.companyWide) {
+    branchParameters.push(allEmployeeScopes.branchIds);
+    branchCondition = "AND id = ANY($2::uuid[])";
+  }
+
   try {
-    const countResult = await pool.query<{ count: number }>(
-      `SELECT count(*)::int AS count FROM employees e WHERE ${whereClause}`,
-      parameters,
-    );
+    // Counting/filter branches are independent. Run them together so the
+    // employee directory pays one fewer cross-region query wait on load.
+    const [countResult, branchesResult] = await Promise.all([
+      pool.query<{ count: number }>(
+        `SELECT count(*)::int AS count FROM employees e WHERE ${whereClause}`,
+        parameters,
+      ),
+      pool.query(
+        `
+          SELECT id::text AS id, name, branch_code AS code
+          FROM branches
+          WHERE company_id = $1
+            AND status = 'ACTIVE'
+            AND deleted_at IS NULL
+            ${branchCondition}
+          ORDER BY name ASC
+        `,
+        branchParameters,
+      ),
+    ]);
     const total = Number(countResult.rows[0]?.count ?? 0);
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
     const safePage = Math.min(page, totalPages);
@@ -198,32 +227,6 @@ export async function GET(request: Request) {
       listParameters,
     );
 
-    const allEmployeeScopes = unionScopes([
-      viewScope,
-      authorization["employees.create"],
-      authorization["employees.update"],
-    ]);
-    const branchParameters: unknown[] = [tenant.companyId];
-    let branchCondition = "";
-
-    if (!allEmployeeScopes.companyWide) {
-      branchParameters.push(allEmployeeScopes.branchIds);
-      branchCondition = "AND id = ANY($2::uuid[])";
-    }
-
-    const branchesResult = await pool.query(
-      `
-        SELECT id::text AS id, name, branch_code AS code
-        FROM branches
-        WHERE company_id = $1
-          AND status = 'ACTIVE'
-          AND deleted_at IS NULL
-          ${branchCondition}
-        ORDER BY name ASC
-      `,
-      branchParameters,
-    );
-
     return NextResponse.json({
       ok: true,
       employees: employeesResult.rows,
@@ -243,7 +246,7 @@ export async function GET(request: Request) {
         delete: authorization["employees.delete"] ?? null,
         salary: authorization["payroll.create"] ?? null,
       },
-    });
+    }, { headers: privateResponseCache(15) });
   } catch (error) {
     console.error(
       "Employee list failed:",

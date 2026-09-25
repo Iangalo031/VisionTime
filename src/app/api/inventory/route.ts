@@ -12,6 +12,7 @@ import {
   stockInTypes,
 } from "@/lib/inventory";
 import { pool } from "@/lib/postgres";
+import { privateResponseCache } from "@/lib/private-response-cache";
 import {
   consumeRateLimit,
   rateLimitHeaders,
@@ -20,8 +21,7 @@ import {
 } from "@/lib/security";
 import {
   canAccessBranch,
-  getAuthorizationMap,
-  getTenantContext,
+  getTenantAuthorizationContext,
   type AuthorizationMap,
   type PermissionScope,
   type TenantContext,
@@ -37,10 +37,9 @@ class InventoryRequestError extends Error {
 async function requestContext(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session) return { error: NextResponse.json({ ok: false, message: "Authentication is required." }, { status: 401 }) };
-  const tenant = await getTenantContext(session.user.id);
-  if (!tenant) return { error: NextResponse.json({ ok: false, message: "Company setup is required." }, { status: 403 }) };
-  const authorization = await getAuthorizationMap(tenant);
-  return { tenant, authorization };
+  const access = await getTenantAuthorizationContext(session.user.id);
+  if (!access) return { error: NextResponse.json({ ok: false, message: "Company setup is required." }, { status: 403 }) };
+  return { tenant: access.tenant, authorization: access.authorization };
 }
 
 function textValue(value: unknown, maximum: number) {
@@ -82,17 +81,35 @@ function scopeSql(scope: PermissionScope, alias: string, parameters: unknown[]) 
   return `AND ${alias}.branch_id = ANY($${parameters.length}::uuid[])`;
 }
 
+function duration(startedAt: number) {
+  return Math.max(0, performance.now() - startedAt).toFixed(1);
+}
+
 export async function GET(request: Request) {
+  const requestStartedAt = performance.now();
+  const accessStartedAt = performance.now();
   const context = await requestContext(request);
+  const accessDuration = duration(accessStartedAt);
   if ("error" in context) return context.error;
   const { tenant, authorization } = context;
   const viewScope = authorization["inventory.view"];
   if (!viewScope) return NextResponse.json({ ok: false, message: "You cannot view inventory." }, { status: 403 });
 
+  const requestedView = new URL(request.url).searchParams.get("view");
+  const view = requestedView === "orders" || requestedView === "movements" ? requestedView : "items";
+
   try {
+    const rateStartedAt = performance.now();
     const rate = await consumeRateLimit({ request, companyId: tenant.companyId, policy: "inventory-read", limit: 240, windowSeconds: 60 });
+    const rateDuration = duration(rateStartedAt);
     if (!rate.allowed) return NextResponse.json({ ok: false, message: "Too many inventory requests." }, { status: 429, headers: rateLimitHeaders(rate) });
 
+    const branchStartedAt = performance.now();
+    const categoriesPromise = pool.query(
+      `SELECT id::text AS id, name FROM inventory_categories
+       WHERE company_id = $1 AND active = true ORDER BY name`,
+      [tenant.companyId],
+    );
     const branchParameters: unknown[] = [tenant.companyId];
     const branchScope = scopeSql(viewScope, "b", branchParameters);
     const branches = await pool.query(
@@ -101,77 +118,89 @@ export async function GET(request: Request) {
        ORDER BY b.name`,
       branchParameters,
     );
+    const branchDuration = duration(branchStartedAt);
     const branchRows = branches.rows as Array<{ id: string; code: string; name: string }>;
     const requestedBranch = new URL(request.url).searchParams.get("branchId") ?? "";
     const selectedBranchId = branchRows.some((branch) => branch.id === requestedBranch)
       ? requestedBranch : branchRows[0]?.id ?? "";
+    const timingHeaders = {
+      ...rateLimitHeaders(rate),
+      ...privateResponseCache(15),
+      "Server-Timing": `access;dur=${accessDuration}, rate;dur=${rateDuration}, branches;dur=${branchDuration}, total;dur=${duration(requestStartedAt)}`,
+    };
 
     if (!selectedBranchId) {
       return NextResponse.json({
         ok: true, organization: { name: tenant.companyName, currency: tenant.companyCurrency }, branches: [], selectedBranchId: "",
         categories: [], items: [], movements: [], orders: [], summary: { items: 0, units: 0, lowStock: 0, stockValue: 0 },
         capabilities: { manageStock: false, manageCatalog: false, import: false, order: false, broadcast: false },
-      }, { headers: { ...rateLimitHeaders(rate), "Cache-Control": "no-store, private" } });
+      }, { headers: timingHeaders });
     }
 
+    const dataStartedAt = performance.now();
+    const itemsPromise = pool.query(
+      `SELECT i.id::text AS id, i.sku, i.barcode, i.name, i.description, i.image_url AS "imageUrl",
+              i.category_id::text AS "categoryId", c.name AS category, i.unit,
+              i.cost::float8 AS cost, i.selling_price::float8 AS "sellingPrice",
+              i.active, COALESCE(s.quantity, 0)::float8 AS quantity,
+              COALESCE(s.reserved_quantity, 0)::float8 AS "reservedQuantity",
+              COALESCE(s.quantity - s.reserved_quantity, 0)::float8 AS available,
+              COALESCE(s.reorder_level, i.reorder_level)::float8 AS "reorderLevel",
+              COALESCE(s.target_stock, i.target_stock)::float8 AS "targetStock",
+              GREATEST(COALESCE(s.target_stock, i.target_stock) - COALESCE(s.quantity - s.reserved_quantity, 0), 0)::float8 AS "suggestedQuantity",
+              CASE WHEN COALESCE(s.quantity - s.reserved_quantity, 0) <= 0 THEN 'OUT_OF_STOCK'
+                   WHEN COALESCE(s.quantity - s.reserved_quantity, 0) <= COALESCE(s.reorder_level, i.reorder_level) THEN 'LOW_STOCK'
+                   ELSE 'OK' END AS "stockStatus"
+       FROM inventory_items i
+       LEFT JOIN inventory_categories c ON c.company_id = i.company_id AND c.id = i.category_id
+       LEFT JOIN inventory_branch_stocks s ON s.company_id = i.company_id AND s.item_id = i.id AND s.branch_id = $2
+       WHERE i.company_id = $1 AND i.deleted_at IS NULL
+       ORDER BY i.active DESC, i.name`,
+      [tenant.companyId, selectedBranchId],
+    );
+    const movementsPromise = view === "movements"
+      ? pool.query(
+          `SELECT m.id::text AS id, m.item_id::text AS "itemId", i.sku, i.name AS "itemName",
+                  m.movement_type AS "movementType", m.quantity::float8 AS quantity,
+                  m.previous_quantity::float8 AS "previousQuantity", m.new_quantity::float8 AS "newQuantity",
+                  m.reference, m.note, m.source, m.created_at::text AS "createdAt", u.full_name AS "createdBy"
+           FROM inventory_movements m
+           JOIN inventory_items i ON i.company_id = m.company_id AND i.id = m.item_id
+           LEFT JOIN users u ON u.company_id = m.company_id AND u.id = m.created_by_user_id
+           WHERE m.company_id = $1 AND m.branch_id = $2
+           ORDER BY m.created_at DESC LIMIT 30`,
+          [tenant.companyId, selectedBranchId],
+        )
+      : Promise.resolve({ rows: [] });
+    const ordersPromise = view === "orders"
+      ? pool.query(
+          `SELECT po.id::text AS id, po.order_number AS "orderNumber", po.supplier_name AS "supplierName",
+                  po.status, po.note, po.total_cost::float8 AS "totalCost",
+                  po.created_at::text AS "createdAt", po.submitted_at::text AS "submittedAt",
+                  po.received_at::text AS "receivedAt", creator.full_name AS "createdBy",
+                  COALESCE(json_agg(json_build_object(
+                    'id', poi.id::text, 'itemId', i.id::text, 'sku', i.sku, 'name', i.name,
+                    'orderedQuantity', poi.ordered_quantity::float8,
+                    'receivedQuantity', poi.received_quantity::float8,
+                    'unitCost', poi.unit_cost::float8
+                  ) ORDER BY i.name) FILTER (WHERE poi.id IS NOT NULL), '[]'::json) AS items
+           FROM inventory_purchase_orders po
+           LEFT JOIN users creator ON creator.company_id = po.company_id AND creator.id = po.created_by_user_id
+           LEFT JOIN inventory_purchase_order_items poi ON poi.company_id = po.company_id AND poi.purchase_order_id = po.id
+           LEFT JOIN inventory_items i ON i.company_id = poi.company_id AND i.id = poi.item_id
+           WHERE po.company_id = $1 AND po.branch_id = $2
+           GROUP BY po.id, creator.full_name ORDER BY po.created_at DESC LIMIT 30`,
+          [tenant.companyId, selectedBranchId],
+        )
+      : Promise.resolve({ rows: [] });
+
     const [categories, items, movements, orders] = await Promise.all([
-      pool.query(
-        `SELECT id::text AS id, name FROM inventory_categories
-         WHERE company_id = $1 AND active = true ORDER BY name`,
-        [tenant.companyId],
-      ),
-      pool.query(
-        `SELECT i.id::text AS id, i.sku, i.barcode, i.name, i.description, i.image_url AS "imageUrl",
-                i.category_id::text AS "categoryId", c.name AS category, i.unit,
-                i.cost::float8 AS cost, i.selling_price::float8 AS "sellingPrice",
-                i.active, COALESCE(s.quantity, 0)::float8 AS quantity,
-                COALESCE(s.reserved_quantity, 0)::float8 AS "reservedQuantity",
-                COALESCE(s.quantity - s.reserved_quantity, 0)::float8 AS available,
-                COALESCE(s.reorder_level, i.reorder_level)::float8 AS "reorderLevel",
-                COALESCE(s.target_stock, i.target_stock)::float8 AS "targetStock",
-                GREATEST(COALESCE(s.target_stock, i.target_stock) - COALESCE(s.quantity - s.reserved_quantity, 0), 0)::float8 AS "suggestedQuantity",
-                CASE WHEN COALESCE(s.quantity - s.reserved_quantity, 0) <= 0 THEN 'OUT_OF_STOCK'
-                     WHEN COALESCE(s.quantity - s.reserved_quantity, 0) <= COALESCE(s.reorder_level, i.reorder_level) THEN 'LOW_STOCK'
-                     ELSE 'OK' END AS "stockStatus"
-         FROM inventory_items i
-         LEFT JOIN inventory_categories c ON c.company_id = i.company_id AND c.id = i.category_id
-         LEFT JOIN inventory_branch_stocks s ON s.company_id = i.company_id AND s.item_id = i.id AND s.branch_id = $2
-         WHERE i.company_id = $1 AND i.deleted_at IS NULL
-         ORDER BY i.active DESC, i.name`,
-        [tenant.companyId, selectedBranchId],
-      ),
-      pool.query(
-        `SELECT m.id::text AS id, m.item_id::text AS "itemId", i.sku, i.name AS "itemName",
-                m.movement_type AS "movementType", m.quantity::float8 AS quantity,
-                m.previous_quantity::float8 AS "previousQuantity", m.new_quantity::float8 AS "newQuantity",
-                m.reference, m.note, m.source, m.created_at::text AS "createdAt", u.full_name AS "createdBy"
-         FROM inventory_movements m
-         JOIN inventory_items i ON i.company_id = m.company_id AND i.id = m.item_id
-         LEFT JOIN users u ON u.company_id = m.company_id AND u.id = m.created_by_user_id
-         WHERE m.company_id = $1 AND m.branch_id = $2
-         ORDER BY m.created_at DESC LIMIT 30`,
-        [tenant.companyId, selectedBranchId],
-      ),
-      pool.query(
-        `SELECT po.id::text AS id, po.order_number AS "orderNumber", po.supplier_name AS "supplierName",
-                po.status, po.note, po.total_cost::float8 AS "totalCost",
-                po.created_at::text AS "createdAt", po.submitted_at::text AS "submittedAt",
-                po.received_at::text AS "receivedAt", creator.full_name AS "createdBy",
-                COALESCE(json_agg(json_build_object(
-                  'id', poi.id::text, 'itemId', i.id::text, 'sku', i.sku, 'name', i.name,
-                  'orderedQuantity', poi.ordered_quantity::float8,
-                  'receivedQuantity', poi.received_quantity::float8,
-                  'unitCost', poi.unit_cost::float8
-                ) ORDER BY i.name) FILTER (WHERE poi.id IS NOT NULL), '[]'::json) AS items
-         FROM inventory_purchase_orders po
-         LEFT JOIN users creator ON creator.company_id = po.company_id AND creator.id = po.created_by_user_id
-         LEFT JOIN inventory_purchase_order_items poi ON poi.company_id = po.company_id AND poi.purchase_order_id = po.id
-         LEFT JOIN inventory_items i ON i.company_id = poi.company_id AND i.id = poi.item_id
-         WHERE po.company_id = $1 AND po.branch_id = $2
-         GROUP BY po.id, creator.full_name ORDER BY po.created_at DESC LIMIT 30`,
-        [tenant.companyId, selectedBranchId],
-      ),
+      categoriesPromise,
+      itemsPromise,
+      movementsPromise,
+      ordersPromise,
     ]);
+    const dataDuration = duration(dataStartedAt);
 
     const itemRows = items.rows as Array<{ active: boolean; quantity: number; available: number; cost: number; stockStatus: string }>;
     const activeItems = itemRows.filter((item) => item.active);
@@ -197,7 +226,12 @@ export async function GET(request: Request) {
         order: canAccessBranch(authorization["inventory.order"], selectedBranchId),
         broadcast: canAccessBranch(authorization["inventory.manage"], selectedBranchId),
       },
-    }, { headers: { ...rateLimitHeaders(rate), "Cache-Control": "no-store, private" } });
+    }, {
+      headers: {
+        ...timingHeaders,
+        "Server-Timing": `access;dur=${accessDuration}, rate;dur=${rateDuration}, branches;dur=${branchDuration}, data;dur=${dataDuration}, total;dur=${duration(requestStartedAt)}`,
+      },
+    });
   } catch (error) {
     console.error("Inventory load failed:", error instanceof Error ? error.message : "Unknown error");
     return NextResponse.json({ ok: false, message: "Unable to load inventory. Run the Inventory SQL migration first." }, { status: 500 });
