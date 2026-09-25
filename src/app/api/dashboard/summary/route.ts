@@ -33,6 +33,15 @@ type AgentHealth = {
   lastHeartbeatAt: string | null;
 };
 
+type InventoryCategoryTracking = {
+  id: string;
+  name: string;
+  itemCount: number;
+  availableUnits: number;
+  lowStockCount: number;
+  stockValue: number;
+};
+
 export async function GET() {
   const session = await auth.api.getSession({
     headers: await headers(),
@@ -156,6 +165,55 @@ export async function GET() {
     const counts = countsResult.rows[0];
     if (!counts) throw new Error("Dashboard summary returned no counts.");
 
+    // Inventory is an optional workspace module. Keep it isolated from the
+    // core dashboard query so an organization can still open attendance and
+    // workstation health while its inventory migration is being installed.
+    const inventoryTracking = await pool
+      .query<InventoryCategoryTracking>(
+        `WITH item_stock AS (
+           SELECT
+             i.id,
+             i.category_id,
+             i.cost,
+             COALESCE(SUM(s.quantity - s.reserved_quantity), 0) AS available_units,
+             COALESCE(MAX(s.reorder_level), i.reorder_level) AS reorder_level
+           FROM inventory_items i
+           LEFT JOIN inventory_branch_stocks s
+             ON s.company_id = i.company_id AND s.item_id = i.id
+           WHERE i.company_id = $1
+             AND i.active = true
+             AND i.deleted_at IS NULL
+           GROUP BY i.id, i.category_id, i.cost, i.reorder_level
+         )
+         SELECT
+           c.id::text AS id,
+           c.name,
+           COUNT(item_stock.id)::int AS "itemCount",
+           COALESCE(SUM(item_stock.available_units), 0)::float8 AS "availableUnits",
+           COUNT(item_stock.id) FILTER (
+             WHERE item_stock.available_units <= item_stock.reorder_level
+           )::int AS "lowStockCount",
+           COALESCE(
+             SUM(GREATEST(item_stock.available_units, 0) * item_stock.cost),
+             0
+           )::float8 AS "stockValue"
+         FROM inventory_categories c
+         LEFT JOIN item_stock ON item_stock.category_id = c.id
+         WHERE c.company_id = $1 AND c.active = true
+         GROUP BY c.id, c.name
+         ORDER BY "lowStockCount" DESC, "itemCount" DESC, c.name ASC
+         LIMIT 8`,
+        [tenant.companyId],
+      )
+      .then((result) => result.rows)
+      .catch((inventoryError) => {
+        console.warn(
+          "Dashboard inventory tracking is unavailable:",
+          inventoryError instanceof Error ? inventoryError.message : "Unknown error",
+        );
+        return [] as InventoryCategoryTracking[];
+      });
+
     return NextResponse.json(
       {
         ok: true,
@@ -165,6 +223,7 @@ export async function GET() {
           attendanceToday: counts.attendanceToday,
           onlineAgents: counts.onlineAgents,
           agentHealth: counts.agentHealth,
+          inventoryTracking,
           // getTenantContext() has already verified an active company.
           companies: 1,
         },

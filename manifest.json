@@ -3,7 +3,7 @@
   "files": {
     "src/app/api/dashboard/summary/route.ts": {
       "original_sha256": "51fbd722d0e4cc135ca6cae473d87b6062f9157d44e7f2f0734883bb2c61f9ce",
-      "overlay_sha256": "333d7b7763b4d1ee6eb5a4447a097a05cd32c6215501601b60dd7b95eb7eb3b1"
+      "overlay_sha256": "644adaefa0963263198327d7a12937407dc7a83d286fd77e74716129205150e8"
     },
     "src/app/api/dashboard/agents/route.ts": {
       "original_sha256": null,
@@ -11,7 +11,7 @@
     },
     "src/app/dashboard/dashboard-client.tsx": {
       "original_sha256": "0b5aece1caafbd0eaf4aeee4196ca08d7d7c31fcb5a64aec92a2c9a53f15223f",
-      "overlay_sha256": "f0918f146df7f1ebe66b7689bc31dcde9040df2b3895a92b863ce15be0168669"
+      "overlay_sha256": "038ccab60c112ee99509c07c753d521b59e06191d1c1b56b10383f1ed6dfed97"
     },
     "src/app/dashboard/loading.tsx": {
       "original_sha256": null,
@@ -19,11 +19,19 @@
     },
     "src/app/api/attendance/route.ts": {
       "original_sha256": "eb2b6b6bda895180581288fb2cae4f772557aff3ffa9f1205710e729ff15bf97",
-      "overlay_sha256": "6a6593355672978c0e708aff902c9acd93b25d463cec956f3928c3a65c94b790"
+      "overlay_sha256": "8284f9f72e5b25d6ea06e05f63452a06a3d0d9c5c44f33a38da9e9559efd8f57"
     },
     "src/app/attendance/attendance-client.tsx": {
       "original_sha256": "7b8a76af3719482efe2d41612f21098135af85f437dd29cdb5190cb53e7331e1",
-      "overlay_sha256": "0c0486e2f3981f0642dfb0445870eb9f5ae70f161bc5f214ed1e78416ff1db3a"
+      "overlay_sha256": "4344779f915b67b3b055eee8ae3702b9da2fc259e9cb07d90cb137842d9ea0e6"
+    },
+    "src/app/attendance/attendance-station-status.tsx": {
+      "original_sha256": "b270c3c509e6ce559f62f5c7895c45068d360f95c5979542e5ea7e46e4b6387d",
+      "overlay_sha256": "f0e92d76048bf7cf58d65b99d96df4dc46af131218f6b27a7addedb1dfff8904"
+    },
+    "src/app/api/edge-agents/[agentId]/route.ts": {
+      "original_sha256": null,
+      "overlay_sha256": "12bc2f011e2a31915282c82a3dc21c431cfca0a015a72d268de599cb628fcaa4"
     },
     "src/app/cameras/cameras-client.tsx": {
       "original_sha256": "6affdd59a42dbdee518cdb2ed1957be0f907c5686eca7070ef1c0cf4c7b4fe5d",

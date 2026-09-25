@@ -385,6 +385,7 @@ export default function AttendanceClient({
   const [eventModalOpen, setEventModalOpen] = useState(false);
   const [correctionRow, setCorrectionRow] = useState<AttendanceRow | null>(null);
   const [deleteRow, setDeleteRow] = useState<AttendanceRow | null>(null);
+  const [removingStationId, setRemovingStationId] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300);
@@ -474,6 +475,35 @@ export default function AttendanceClient({
     } finally { setSaving(false); }
   }
 
+  async function removePreviousStation(station: AttendanceStation) {
+    if (!station.canRemove) return;
+    const confirmed = window.confirm(
+      `Remove the previous ${station.branchName} workstation record? Its old cameras will also be retired. The current branch workstation is protected.`,
+    );
+    if (!confirmed) return;
+
+    setRemovingStationId(station.id);
+    setError("");
+    try {
+      const response = await fetch(`/api/edge-agents/${station.id}`, {
+        method: "DELETE",
+      });
+      const result = (await response.json()) as { message?: string };
+      if (!response.ok) {
+        throw new Error(result.message ?? "Unable to remove the previous workstation.");
+      }
+      await loadAttendance(true);
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Unable to remove the previous workstation.",
+      );
+    } finally {
+      setRemovingStationId(null);
+    }
+  }
+
   async function reviewCorrection(correction: Correction, action: "APPROVE" | "REJECT") {
     const reviewNote = action === "REJECT" ? window.prompt("Reason for rejection:") : "";
     if (action === "REJECT" && reviewNote === null) return;
@@ -508,8 +538,6 @@ export default function AttendanceClient({
 
       <div className="mx-auto max-w-[1500px] px-4 py-7 sm:px-6 lg:px-8 lg:py-9">
         <section className="relative overflow-hidden rounded-[2rem] bg-slate-950 p-6 text-white shadow-[0_30px_80px_-38px_rgba(15,23,42,0.75)] sm:p-8"><div className="absolute -right-24 -top-28 size-80 rounded-full bg-blue-600/30 blur-3xl" /><div className="relative flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-xs font-bold uppercase tracking-[0.18em] text-cyan-300">VisionTime Agent v3 · USB attendance</p><h1 className="mt-3 text-3xl font-semibold tracking-[-0.045em] sm:text-4xl">Daily attendance, clearly accounted for.</h1><p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">Attendance uses the selected USB webcam only. CCTV streams stay separate for monitoring and never become an attendance fallback.</p></div><div className="rounded-2xl border border-white/10 bg-white/[0.06] px-5 py-4"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Overtime</p><p className="mt-1 text-2xl font-semibold">{duration(summary.overtimeMinutes)}</p></div></div></section>
-
-        <AttendanceStationStatus stations={data?.stations ?? []} loading={loading} timezone={organization.timezone} />
 
         <section className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{cards.map(([label, value, Icon, style]) => <div key={label} className="rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-white/10 dark:bg-slate-900/70"><div className="flex items-center gap-3"><div className={`grid size-10 place-items-center rounded-xl ${style}`}><Icon className="size-4.5" /></div><div><p className="text-xs text-slate-500">{label}</p><p className="text-2xl font-semibold">{value}</p></div></div></div>)}</section>
 
@@ -550,6 +578,14 @@ export default function AttendanceClient({
             </div>
           )}
         </section>
+
+        <AttendanceStationStatus
+          stations={data?.stations ?? []}
+          loading={loading}
+          timezone={organization.timezone}
+          removingId={removingStationId}
+          onRemove={removePreviousStation}
+        />
 
         {data?.capabilities.approve && (
           <section className="mt-6 rounded-3xl border border-slate-200/80 bg-white p-5 sm:p-6 dark:border-white/10 dark:bg-slate-900/70"><div className="flex items-center justify-between"><div><p className="font-bold">Pending corrections</p><p className="mt-1 text-xs text-slate-500">Review proposed attendance changes</p></div><span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700 dark:bg-amber-400/10 dark:text-amber-300">{data.pendingCorrections.length} pending</span></div>{!data.pendingCorrections.length ? <p className="mt-5 rounded-2xl bg-slate-50 p-4 text-sm text-slate-500 dark:bg-white/[0.03]">No pending correction requests.</p> : <div className="mt-5 space-y-3">{data.pendingCorrections.map((correction) => <div key={correction.id} className="flex flex-col gap-4 rounded-2xl border border-slate-200 p-4 sm:flex-row sm:items-center dark:border-white/10"><div className="min-w-0 flex-1"><p className="text-sm font-bold">{correction.employeeName}</p><p className="mt-1 text-xs text-slate-500">{correction.workDate} · {correction.branchName} · Proposed {statusLabels[correction.proposedStatus]}</p><p className="mt-2 text-xs leading-5 text-slate-600 dark:text-slate-300">{correction.reason}</p></div><div className="flex gap-2"><button disabled={saving} onClick={() => void reviewCorrection(correction, "REJECT")} className="inline-flex h-10 items-center gap-2 rounded-xl border border-rose-200 px-3 text-xs font-bold text-rose-600"><XCircle className="size-4" />Reject</button><button disabled={saving} onClick={() => void reviewCorrection(correction, "APPROVE")} className="inline-flex h-10 items-center gap-2 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white"><Check className="size-4" />Approve</button></div></div>)}</div>}</section>

@@ -192,11 +192,17 @@ export async function GET(request: Request) {
               ea.status, ea.last_heartbeat_at::text AS "lastHeartbeatAt",
               ea.service_health AS "serviceHealth", ea.last_error AS "lastError",
               c.last_recognition_at::text AS "lastAttendanceAt"
-         FROM edge_agents ea
+        FROM edge_agents ea
          JOIN branches b ON b.company_id = ea.company_id AND b.id = ea.branch_id
          LEFT JOIN cameras c ON c.company_id = ea.company_id AND c.id = ea.attendance_station_camera_id
-        WHERE ea.company_id = $1 ${stationScope}
-        ORDER BY b.name ASC, ea.created_at ASC`,
+        WHERE ea.company_id = $1
+          AND ea.status <> 'DISABLED'
+          ${stationScope}
+        ORDER BY b.name ASC,
+                 CASE ea.status WHEN 'ONLINE' THEN 0 WHEN 'ERROR' THEN 1 WHEN 'OFFLINE' THEN 2 ELSE 3 END,
+                 ea.last_heartbeat_at DESC NULLS LAST,
+                 ea.provisioned_at DESC NULLS LAST,
+                 ea.created_at DESC`,
       stationParameters,
     );
 
@@ -281,13 +287,38 @@ export async function GET(request: Request) {
     );
 
     const rows = daysResult.rows as Array<Record<string, unknown>>;
+    const stationRows = stationsResult.rows as Array<{
+      id: string;
+      branchId: string;
+      branchName: string;
+      status: string;
+      lastHeartbeatAt: string | null;
+      serviceHealth: Record<string, unknown> | null;
+      lastError: string | null;
+      lastAttendanceAt: string | null;
+    }>;
+    const currentStationIds = new Map<string, string>();
+    for (const station of stationRows) {
+      if (!currentStationIds.has(station.branchId)) {
+        currentStationIds.set(station.branchId, station.id);
+      }
+    }
+    const stationManageScope = authorization["cameras.manage"];
+    const stations = stationRows.map((station) => ({
+      ...station,
+      isCurrent: currentStationIds.get(station.branchId) === station.id,
+      canRemove:
+        currentStationIds.get(station.branchId) !== station.id &&
+        canAccessBranch(stationManageScope, station.branchId),
+    }));
+
     return NextResponse.json(
       {
         ok: true,
         date,
         attendance: rows,
         branches: branchesResult.rows,
-        stations: stationsResult.rows,
+        stations,
         employees: employeesResult.rows,
         pendingCorrections: correctionsResult.rows,
         summary: {

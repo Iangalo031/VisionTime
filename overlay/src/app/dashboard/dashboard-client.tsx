@@ -54,6 +54,7 @@ type DashboardData = {
     attendanceToday: number;
     onlineAgents: number;
     agentHealth: AgentHealth[];
+    inventoryTracking: InventoryCategoryTracking[];
     companies: number;
   };
   database: {
@@ -77,6 +78,15 @@ type AgentHealth = {
   cctvTotal: number;
   cctvOnline: number;
   lastHeartbeatAt: string | null;
+};
+
+type InventoryCategoryTracking = {
+  id: string;
+  name: string;
+  itemCount: number;
+  availableUnits: number;
+  lowStockCount: number;
+  stockValue: number;
 };
 
 type NavigationItem = {
@@ -186,6 +196,7 @@ const emptyDashboard: DashboardData["summary"] = {
   attendanceToday: 0,
   onlineAgents: 0,
   agentHealth: [],
+  inventoryTracking: [],
   companies: 0,
 };
 
@@ -255,6 +266,211 @@ function MetricStrip({
           </button>
         ))}
       </div>
+    </Surface>
+  );
+}
+
+type OverviewFocus = "attendance" | "inventory" | "operations";
+
+function wholeNumber(value: number) {
+  return new Intl.NumberFormat("en-PH", {
+    maximumFractionDigits: Number.isInteger(value) ? 0 : 2,
+  }).format(value);
+}
+
+function OverviewTrackingPanel({
+  employees,
+  attendanceToday,
+  inventoryTracking,
+  onlineAgents,
+  cameras,
+  attentionCount,
+  loading,
+  onOpenAttendance,
+  onOpenEmployees,
+  onOpenInventory,
+  onOpenCameras,
+  onOpenHealth,
+}: {
+  employees: number;
+  attendanceToday: number;
+  inventoryTracking: InventoryCategoryTracking[];
+  onlineAgents: number;
+  cameras: number;
+  attentionCount: number;
+  loading: boolean;
+  onOpenAttendance: () => void;
+  onOpenEmployees: () => void;
+  onOpenInventory: () => void;
+  onOpenCameras: () => void;
+  onOpenHealth: () => void;
+}) {
+  const [focus, setFocus] = useState<OverviewFocus>("attendance");
+  const tabs: Array<{ id: OverviewFocus; label: string; icon: ElementType }> = [
+    { id: "attendance", label: "People", icon: Users },
+    { id: "inventory", label: "Inventory", icon: Boxes },
+    { id: "operations", label: "Operations", icon: Activity },
+  ];
+
+  return (
+    <Surface className="mt-4 overflow-hidden">
+      <div className="flex flex-col gap-3 border-b border-white/65 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5 dark:border-white/[.07]">
+        <div>
+          <p className="text-[10px] font-black uppercase tracking-[.14em] text-blue-600 dark:text-cyan-300">
+            Dashboard tracker
+          </p>
+          <h2 className="mt-0.5 font-black tracking-[-0.02em] text-slate-950 dark:text-white">
+            Track what matters today
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Switch the focus without adding more dashboard cards.
+          </p>
+        </div>
+        <div className="apple-segment inline-flex w-fit rounded-xl p-1" role="tablist" aria-label="Dashboard tracker">
+          {tabs.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={focus === id}
+              onClick={() => setFocus(id)}
+              className={`apple-press inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[10px] font-black uppercase tracking-[.08em] transition sm:px-3 ${
+                focus === id
+                  ? "apple-segment-active text-slate-900 dark:text-white"
+                  : "text-slate-500 dark:text-slate-400"
+              }`}
+            >
+              <Icon className="size-3.5" aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {focus === "attendance" && (
+        <div className="grid divide-y divide-white/70 md:grid-cols-[1.15fr_.85fr] md:divide-x md:divide-y-0 dark:divide-white/[.07]">
+          <section className="p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-[.14em] text-slate-400 dark:text-slate-500">
+                  Employee attendance
+                </p>
+                <p className="mt-1 text-sm font-black text-slate-950 dark:text-white">
+                  {loading ? "Loading attendance…" : `${wholeNumber(attendanceToday)} of ${wholeNumber(employees)} employees present`}
+                </p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  Confirmed recognition or approved attendance events for today.
+                </p>
+              </div>
+              <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-400/10 dark:text-emerald-300">
+                <UserRoundCheck className="size-4.5" />
+              </div>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button type="button" onClick={onOpenAttendance} className="apple-glass-control apple-press inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-black text-blue-700 dark:text-blue-300">
+                Open attendance
+                <ChevronRight className="size-3.5" />
+              </button>
+              <button type="button" onClick={onOpenEmployees} className="apple-press inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-bold text-slate-600 hover:bg-white/55 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/[.06] dark:hover:text-white">
+                View employees
+                <ChevronRight className="size-3.5" />
+              </button>
+            </div>
+          </section>
+          <section className="flex flex-col justify-between gap-4 p-4 sm:p-5">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-[.14em] text-slate-400 dark:text-slate-500">
+                Attendance coverage
+              </p>
+              <p className="mt-1 text-3xl font-black tracking-[-.05em] text-slate-950 dark:text-white">
+                {loading || employees === 0
+                  ? "—"
+                  : `${Math.round((attendanceToday / employees) * 100)}%`}
+              </p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Of active employee profiles today.
+              </p>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-white/[.07]">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-blue-500 to-emerald-400 transition-all duration-500"
+                style={{ width: `${employees ? Math.min((attendanceToday / employees) * 100, 100) : 0}%` }}
+              />
+            </div>
+          </section>
+        </div>
+      )}
+
+      {focus === "inventory" && (
+        <div className="p-4 sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-[.14em] text-slate-400 dark:text-slate-500">
+                Category stock tracker
+              </p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Categories such as Ingredients show their live stock position across your branches.
+              </p>
+            </div>
+            <button type="button" onClick={onOpenInventory} className="apple-glass-control apple-press inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-black text-blue-700 dark:text-blue-300">
+              Open inventory
+              <ChevronRight className="size-3.5" />
+            </button>
+          </div>
+          {inventoryTracking.length ? (
+            <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+              {inventoryTracking.slice(0, 4).map((category) => (
+                <button
+                  key={category.id}
+                  type="button"
+                  onClick={onOpenInventory}
+                  className="apple-glass-subtle apple-press rounded-2xl p-3.5 text-left transition hover:-translate-y-0.5 hover:bg-white/65 dark:hover:bg-white/[.06]"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="truncate text-sm font-black text-slate-950 dark:text-white">{category.name}</p>
+                    {category.lowStockCount > 0 ? (
+                      <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[9px] font-black uppercase tracking-wide text-amber-700 dark:bg-amber-400/10 dark:text-amber-300">
+                        {category.lowStockCount} low
+                      </span>
+                    ) : (
+                      <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[9px] font-black uppercase tracking-wide text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300">
+                        healthy
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-3 text-xl font-black tracking-[-.04em] text-slate-950 dark:text-white">
+                    {wholeNumber(category.availableUnits)}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    available units · {category.itemCount} item{category.itemCount === 1 ? "" : "s"}
+                  </p>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-4 rounded-2xl border border-dashed border-slate-200 px-4 py-5 text-sm text-slate-500 dark:border-white/10 dark:text-slate-400">
+              No active inventory categories yet. Create a category such as Ingredients in Inventory to begin tracking it here.
+            </div>
+          )}
+        </div>
+      )}
+
+      {focus === "operations" && (
+        <div className="grid divide-y divide-white/70 md:grid-cols-3 md:divide-x md:divide-y-0 dark:divide-white/[.07]">
+          <button type="button" onClick={onOpenHealth} className="apple-press flex min-h-28 items-center gap-3 p-4 text-left transition hover:bg-white/45 sm:p-5 dark:hover:bg-white/[.035]">
+            <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-400/10 dark:text-emerald-300"><Activity className="size-4.5" /></div>
+            <div><p className="text-[10px] font-black uppercase tracking-[.12em] text-slate-400">Workstations</p><p className="mt-1 text-xl font-black tracking-[-.04em] text-slate-950 dark:text-white">{wholeNumber(onlineAgents)} online</p><p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">Open branch health</p></div>
+          </button>
+          <button type="button" onClick={onOpenCameras} className="apple-press flex min-h-28 items-center gap-3 p-4 text-left transition hover:bg-white/45 sm:p-5 dark:hover:bg-white/[.035]">
+            <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-violet-50 text-violet-600 dark:bg-violet-400/10 dark:text-violet-300"><Camera className="size-4.5" /></div>
+            <div><p className="text-[10px] font-black uppercase tracking-[.12em] text-slate-400">CCTV monitoring</p><p className="mt-1 text-xl font-black tracking-[-.04em] text-slate-950 dark:text-white">{wholeNumber(cameras)} cameras</p><p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">Open camera monitoring</p></div>
+          </button>
+          <button type="button" onClick={onOpenHealth} className="apple-press flex min-h-28 items-center gap-3 p-4 text-left transition hover:bg-white/45 sm:p-5 dark:hover:bg-white/[.035]">
+            <div className={`grid size-9 shrink-0 place-items-center rounded-xl ${attentionCount ? "bg-amber-50 text-amber-600 dark:bg-amber-400/10 dark:text-amber-300" : "bg-emerald-50 text-emerald-600 dark:bg-emerald-400/10 dark:text-emerald-300"}`}>{attentionCount ? <AlertTriangle className="size-4.5" /> : <Check className="size-4.5" />}</div>
+            <div><p className="text-[10px] font-black uppercase tracking-[.12em] text-slate-400">Needs attention</p><p className="mt-1 text-xl font-black tracking-[-.04em] text-slate-950 dark:text-white">{wholeNumber(attentionCount)} branch{attentionCount === 1 ? "" : "es"}</p><p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">Review health signals</p></div>
+          </button>
+        </div>
+      )}
     </Surface>
   );
 }
@@ -494,14 +710,16 @@ function Sidebar({
   onClose,
   onNavigate,
   onlineAgents,
+  expanded,
+  onExpandedChange,
 }: {
   open: boolean;
   onClose: () => void;
   onNavigate: (href: string) => void;
   onlineAgents: number;
+  expanded: boolean;
+  onExpandedChange: (expanded: boolean) => void;
 }) {
-  const [moreOpen, setMoreOpen] = useState(false);
-
   return (
     <>
       {open && (
@@ -516,101 +734,10 @@ function Sidebar({
         />
       )}
 
-      {moreOpen && (
-        <>
-          <button
-            type="button"
-            aria-label="Close more tools"
-            className="fixed inset-0 z-40 hidden cursor-default lg:block"
-            onClick={() => setMoreOpen(false)}
-          />
-          <motion.div
-            initial={{ opacity: 0, y: -8, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.16 }}
-            className="apple-glass fixed left-24 top-20 z-[60] hidden w-[420px] rounded-[22px] p-3 lg:block"
-          >
-            <div className="flex items-center justify-between gap-3 px-2 pb-3">
-              <div>
-                <p className="text-sm font-black text-slate-950 dark:text-white">
-                  More tools
-                </p>
-                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  Secondary workspaces and administration.
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close more tools"
-                onClick={() => setMoreOpen(false)}
-                className="apple-glass-control apple-press grid size-8 place-items-center rounded-lg text-slate-500 dark:text-slate-300"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5 border-t border-white/65 pt-2.5 dark:border-white/[.08]">
-              {moreNavigation.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.label}
-                    type="button"
-                    disabled={!item.active}
-                    title={
-                      item.active ? item.label : `${item.label} — ${item.phase}`
-                    }
-                    onClick={
-                      item.active
-                        ? () => {
-                            setMoreOpen(false);
-                            onClose();
-                            if (item.href && !item.current) onNavigate(item.href);
-                          }
-                        : undefined
-                    }
-                    className={`apple-press flex min-h-16 items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-bold transition ${
-                      item.active
-                        ? "text-slate-700 hover:bg-blue-50 hover:text-blue-700 dark:text-slate-200 dark:hover:bg-blue-400/10 dark:hover:text-cyan-300"
-                        : "cursor-not-allowed text-slate-400 opacity-70 dark:text-slate-500"
-                    }`}
-                  >
-                    <Icon className="size-4 shrink-0" aria-hidden="true" />
-                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                    {!item.active && (
-                      <span className="text-[8px] font-black uppercase tracking-wide">
-                        {item.phase}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="mt-2 grid grid-cols-2 gap-1.5 border-t border-white/65 pt-2.5 dark:border-white/[.08]">
-              {administrationNavigation.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.label}
-                    type="button"
-                    onClick={() => {
-                      setMoreOpen(false);
-                      onClose();
-                      onNavigate(item.href);
-                    }}
-                    className="apple-press flex min-h-12 items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-700 transition hover:bg-violet-50/70 hover:text-violet-700 dark:text-slate-200 dark:hover:bg-violet-400/10 dark:hover:text-violet-300"
-                  >
-                    <Icon className="size-4 shrink-0" aria-hidden="true" />
-                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </motion.div>
-        </>
-      )}
-
       <aside
-        className={`apple-glass-sidebar fixed inset-y-0 left-0 z-50 flex w-72 flex-col overflow-hidden border-r transition-transform duration-300 lg:w-20 lg:translate-x-0 ${
+        className={`apple-glass-sidebar fixed inset-y-0 left-0 z-50 flex w-72 flex-col overflow-hidden border-r transition-[width,transform] duration-300 lg:translate-x-0 ${
+          expanded ? "lg:w-72" : "lg:w-20"
+        } ${
           open ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -620,7 +747,7 @@ function Sidebar({
               <ScanFace className="size-6" aria-hidden="true" />
               <div className="absolute inset-x-2 top-1/2 h-px bg-cyan-100/70" />
             </div>
-            <div className="lg:hidden">
+            <div className={`block ${expanded ? "lg:block" : "lg:hidden"}`}>
               <p className="text-lg font-black tracking-[-0.04em] text-slate-950 dark:text-white">
                 VisionTime
               </p>
@@ -639,8 +766,8 @@ function Sidebar({
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-4 py-4 lg:px-3" aria-label="Primary">
-          <p className="px-3 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400 lg:hidden">
+        <nav className={`flex-1 overflow-y-auto px-4 py-4 ${expanded ? "lg:px-4" : "lg:px-3"}`} aria-label="Primary">
+          <p className={`px-3 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400 ${expanded ? "lg:block" : "lg:hidden"}`}>
             Workspace
           </p>
           <div className="mt-3 space-y-1.5">
@@ -667,19 +794,21 @@ function Sidebar({
                   className={`group flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-semibold transition lg:justify-center ${
                     isPrimary ? "lg:flex" : "lg:hidden"
                   } ${
+                    expanded ? "lg:justify-start" : "lg:justify-center"
+                  } ${
                     item.current
                       ? "bg-blue-600 text-white shadow-lg shadow-blue-600/20"
                       : item.active
                         ? "text-slate-700 hover:bg-blue-50 hover:text-blue-700 dark:text-slate-200 dark:hover:bg-blue-400/10 dark:hover:text-cyan-300"
                         : "cursor-not-allowed text-slate-500 opacity-70 dark:text-slate-400"
                   }`}
-                >
-                  <Icon className="size-5 shrink-0" aria-hidden="true" />
-                  <span className="flex-1 lg:hidden">{item.label}</span>
+                  >
+                    <Icon className="size-5 shrink-0" aria-hidden="true" />
+                  <span className={`flex-1 ${expanded ? "lg:block" : "lg:hidden"}`}>{item.label}</span>
                   {item.active ? (
-                    <ChevronRight className="size-4 lg:hidden" aria-hidden="true" />
+                    <ChevronRight className={`size-4 ${expanded ? "lg:block" : "lg:hidden"}`} aria-hidden="true" />
                   ) : (
-                    <span className="text-[9px] font-bold uppercase tracking-wider lg:hidden">
+                    <span className={`text-[9px] font-bold uppercase tracking-wider ${expanded ? "lg:block" : "lg:hidden"}`}>
                       {item.phase}
                     </span>
                   )}
@@ -688,24 +817,58 @@ function Sidebar({
             })}
             <button
               type="button"
-              aria-label="Open more tools"
-              aria-expanded={moreOpen}
-              title="More tools"
-              onClick={() => setMoreOpen((current) => !current)}
-              className={`apple-glass-control apple-press mt-2 hidden w-full items-center justify-center rounded-2xl px-3 py-3 transition lg:flex ${
-                moreOpen
+              aria-label={expanded ? "Collapse tools menu" : "Expand tools menu"}
+              aria-expanded={expanded}
+              title={expanded ? "Collapse tools menu" : "More tools"}
+              onClick={() => onExpandedChange(!expanded)}
+              className={`apple-glass-control apple-press mt-2 hidden w-full items-center rounded-2xl px-3 py-3 transition lg:flex ${
+                expanded
                   ? "bg-blue-600 text-white shadow-lg shadow-blue-600/20"
                   : "text-slate-600 hover:text-blue-700 dark:text-slate-300 dark:hover:text-cyan-300"
-              }`}
+              } ${expanded ? "justify-between" : "justify-center"}`}
             >
-              <MoreHorizontal className="size-5" aria-hidden="true" />
+              {expanded ? (
+                <>
+                  <span className="text-xs font-black">More tools</span>
+                  <X className="size-4" aria-hidden="true" />
+                </>
+              ) : (
+                <MoreHorizontal className="size-5" aria-hidden="true" />
+              )}
             </button>
           </div>
 
-          <p className="mt-8 px-3 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400 lg:hidden">
+          <div className={`mt-1.5 hidden space-y-1.5 ${expanded ? "lg:block" : "lg:hidden"}`}>
+            {moreNavigation.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.label}
+                  type="button"
+                  disabled={!item.active}
+                  title={item.active ? item.label : `${item.label} — ${item.phase}`}
+                  onClick={item.active ? () => {
+                    onClose();
+                    if (item.href && !item.current) onNavigate(item.href);
+                  } : undefined}
+                  className={`apple-press flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-semibold transition ${
+                    item.active
+                      ? "text-slate-700 hover:bg-blue-50 hover:text-blue-700 dark:text-slate-200 dark:hover:bg-blue-400/10 dark:hover:text-cyan-300"
+                      : "cursor-not-allowed text-slate-400 opacity-70 dark:text-slate-500"
+                  }`}
+                >
+                  <Icon className="size-5 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  {item.active ? <ChevronRight className="size-4" aria-hidden="true" /> : <span className="text-[9px] font-bold uppercase tracking-wider">{item.phase}</span>}
+                </button>
+              );
+            })}
+          </div>
+
+          <p className={`mt-8 px-3 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400 ${expanded ? "lg:block" : "lg:hidden"}`}>
             Administration
           </p>
-          <div className="mt-3 space-y-1.5 lg:hidden">
+          <div className={`mt-3 space-y-1.5 ${expanded ? "lg:block" : "lg:hidden"}`}>
             {administrationNavigation.map((item) => (
               <button
                 key={item.label}
@@ -714,11 +877,11 @@ function Sidebar({
                   onClose();
                   onNavigate(item.href);
                 }}
-                className="apple-press flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-semibold text-slate-700 transition hover:bg-violet-50/70 hover:text-violet-700 lg:justify-center dark:text-slate-200 dark:hover:bg-violet-400/10 dark:hover:text-violet-300"
+                className="apple-press flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-semibold text-slate-700 transition hover:bg-violet-50/70 hover:text-violet-700 dark:text-slate-200 dark:hover:bg-violet-400/10 dark:hover:text-violet-300"
               >
                 <item.icon className="size-5" aria-hidden="true" />
-                <span className="flex-1 lg:hidden">{item.label}</span>
-                <ChevronRight className="size-4 lg:hidden" aria-hidden="true" />
+                <span className={`flex-1 ${expanded ? "lg:block" : "lg:hidden"}`}>{item.label}</span>
+                <ChevronRight className={`size-4 ${expanded ? "lg:block" : "lg:hidden"}`} aria-hidden="true" />
               </button>
             ))}
           </div>
@@ -759,6 +922,7 @@ export default function DashboardClient({
   organization: Organization;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [currentDate, setCurrentDate] = useState("");
   const [data, setData] = useState<DashboardData | null>(null);
@@ -871,9 +1035,11 @@ export default function DashboardClient({
         onClose={() => setSidebarOpen(false)}
         onNavigate={(href) => router.push(href)}
         onlineAgents={summary.onlineAgents}
+        expanded={sidebarExpanded}
+        onExpandedChange={setSidebarExpanded}
       />
 
-      <div className="lg:pl-20">
+      <div className={`transition-[padding] duration-300 ${sidebarExpanded ? "lg:pl-72" : "lg:pl-20"}`}>
         <header className="apple-glass-nav sticky top-0 z-30 flex h-16 items-center border-b px-4 sm:px-6 lg:px-8">
           <button
             type="button"
@@ -1011,103 +1177,22 @@ export default function DashboardClient({
 
           <MetricStrip metrics={metrics} loading={loading} />
 
+          <OverviewTrackingPanel
+            employees={summary.employees}
+            attendanceToday={summary.attendanceToday}
+            inventoryTracking={summary.inventoryTracking}
+            onlineAgents={summary.onlineAgents}
+            cameras={summary.cameras}
+            attentionCount={attentionAgents.length}
+            loading={loading}
+            onOpenAttendance={() => router.push("/attendance")}
+            onOpenEmployees={() => router.push("/employees")}
+            onOpenInventory={() => router.push("/inventory")}
+            onOpenCameras={() => router.push("/cameras")}
+            onOpenHealth={() => focusHealth("all")}
+          />
+
           <AgentHealthPanel agents={summary.agentHealth} filter={healthFilter} onFilterChange={setHealthFilter} />
-
-          <Surface className="mt-4 overflow-hidden">
-            <div className="grid divide-y divide-white/70 xl:grid-cols-[1.1fr_.9fr] xl:divide-x xl:divide-y-0 dark:divide-white/[.07]">
-              <section className="flex min-h-[132px] flex-col justify-between gap-3 p-4 sm:p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-[10px] font-black uppercase tracking-[.14em] text-slate-400 dark:text-slate-500">
-                      Attendance today
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                      Confirmed events from your branches.
-                    </p>
-                  </div>
-                  <div className="grid size-8 place-items-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-300">
-                    <UserRoundCheck className="size-4" />
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                  <div className="flex items-baseline gap-2">
-                    <p className="text-3xl font-black tracking-[-.05em] text-slate-950 dark:text-white">
-                      {loading
-                        ? "—"
-                        : summary.attendanceToday.toLocaleString("en-PH")}
-                    </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {summary.attendanceToday === 1
-                        ? "employee present"
-                        : "employees present"}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => router.push("/attendance")}
-                    className="apple-glass-control apple-press inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-black text-blue-700 dark:text-blue-300"
-                  >
-                    Attendance
-                    <ChevronRight className="size-3.5" />
-                  </button>
-                </div>
-              </section>
-
-              <section className="flex min-h-[132px] flex-col justify-between gap-3 p-4 sm:p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-[10px] font-black uppercase tracking-[.14em] text-slate-400 dark:text-slate-500">
-                      Needs attention
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                      Offline workstations or cameras.
-                    </p>
-                  </div>
-                  <div
-                    className={`grid size-8 place-items-center rounded-xl ${
-                      attentionAgents.length
-                        ? "bg-amber-50 text-amber-600 dark:bg-amber-400/10 dark:text-amber-300"
-                        : "bg-emerald-50 text-emerald-600 dark:bg-emerald-400/10 dark:text-emerald-300"
-                    }`}
-                  >
-                    {attentionAgents.length ? (
-                      <AlertTriangle className="size-4" />
-                    ) : (
-                      <Check className="size-4" />
-                    )}
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                  {attentionAgents.length ? (
-                    <div className="min-w-0">
-                      <p className="text-sm font-black text-amber-800 dark:text-amber-100">
-                        {attentionAgents.length} branch
-                        {attentionAgents.length === 1 ? "" : "es"} need review
-                      </p>
-                      <p className="mt-0.5 truncate text-xs text-amber-700/80 dark:text-amber-200/80">
-                        {attentionAgents
-                          .slice(0, 2)
-                          .map((agent) => agent.branchName)
-                          .join(", ")}
-                      </p>
-                    </div>
-                  ) : (
-                    <p className="text-sm font-black text-emerald-800 dark:text-emerald-100">
-                      All reporting branches look healthy.
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => router.push("/cameras")}
-                    className="apple-glass-control apple-press inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-black text-slate-700 hover:text-violet-700 dark:text-slate-200"
-                  >
-                    Cameras
-                    <ChevronRight className="size-3.5" />
-                  </button>
-                </div>
-              </section>
-            </div>
-          </Surface>
 
           <footer className="mt-5 flex flex-col gap-2 border-t border-slate-200/80 py-5 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between dark:border-white/10"><p>VisionTime operations overview</p><p>{connected ? "Live workspace data" : "Reconnecting to workspace data"}</p></footer>
         </main>

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { privateResponseCache } from "@/lib/private-response-cache";
 import { pool } from "@/lib/postgres";
 import {
   canAccessBranch,
@@ -55,9 +56,6 @@ export async function GET(request: Request) {
   const requestedDate = url.searchParams.get("date") ?? "";
   const search = (url.searchParams.get("search") ?? "").trim().slice(0, 80);
   const branchId = (url.searchParams.get("branchId") ?? "").trim();
-  const requestedPage = Number(url.searchParams.get("page") ?? "1");
-  const page = Number.isSafeInteger(requestedPage) ? Math.max(1, Math.min(requestedPage, 10_000)) : 1;
-  const pageSize = 50;
   const date = validDate(requestedDate)
     ? requestedDate
     : new Intl.DateTimeFormat("en-CA", {
@@ -102,7 +100,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const daysQuery = pool.query(
+    const daysResult = await pool.query(
       `
         SELECT
           ad.id::text AS "attendanceDayId",
@@ -132,14 +130,14 @@ export async function GET(request: Request) {
           ON ad.company_id = e.company_id
          AND ad.employee_id = e.id
          AND ad.work_date = $2::date
+         AND ad.voided_at IS NULL
         LEFT JOIN LATERAL (
           SELECT count(*)::int AS event_count
           FROM attendance_events ae
           WHERE ae.company_id = e.company_id
             AND ae.employee_id = e.id
             AND ae.decision = 'ACCEPTED'
-            AND ae.captured_at >= ($2::date AT TIME ZONE $${parameters.length + 1})
-            AND ae.captured_at < (($2::date + interval '1 day') AT TIME ZONE $${parameters.length + 1})
+            AND (ae.captured_at AT TIME ZONE $${parameters.length + 1})::date = $2::date
         ) events ON true
         LEFT JOIN LATERAL (
           SELECT true AS has_pending
@@ -151,27 +149,9 @@ export async function GET(request: Request) {
         ) corrections ON true
         WHERE ${conditions.join(" AND ")}
         ORDER BY e.last_name ASC, e.first_name ASC
-        LIMIT $${parameters.length + 2} OFFSET $${parameters.length + 3}
       `,
-      [...parameters, tenant.companyTimezone, pageSize, (page - 1) * pageSize],
+      [...parameters, tenant.companyTimezone],
     );
-
-    // Totals apply to the complete filtered roster, while row details are paginated.
-    const totalsQuery = pool.query<{
-      roster: number; present: number; late: number; incomplete: number;
-      noRecord: number; overtimeMinutes: number;
-    }>(`
-      SELECT count(*)::int AS roster,
-        count(*) FILTER (WHERE ad.status IN ('PRESENT','LATE'))::int AS present,
-        count(*) FILTER (WHERE ad.status = 'LATE')::int AS late,
-        count(*) FILTER (WHERE ad.status = 'INCOMPLETE')::int AS incomplete,
-        count(*) FILTER (WHERE ad.status IS NULL OR ad.status = 'NO_RECORD')::int AS "noRecord",
-        coalesce(sum(ad.overtime_minutes),0)::int AS "overtimeMinutes"
-      FROM employees e
-      LEFT JOIN attendance_days ad
-        ON ad.company_id = e.company_id AND ad.employee_id = e.id AND ad.work_date = $2::date
-      WHERE ${conditions.join(" AND ")}
-    `, parameters);
 
     const rosterScope = unionScopes([
       viewScope,
@@ -185,7 +165,7 @@ export async function GET(request: Request) {
       rosterCondition = "AND id = ANY($2::uuid[])";
     }
 
-    const branchesQuery = pool.query(
+    const branchesResult = await pool.query(
       `
         SELECT id::text AS id, name, branch_code AS code
         FROM branches
@@ -198,6 +178,34 @@ export async function GET(request: Request) {
       rosterParameters,
     );
 
+    const stationParameters: unknown[] = [tenant.companyId];
+    let stationScope = "";
+    if (branchId) {
+      stationParameters.push(branchId);
+      stationScope = "AND ea.branch_id = $2";
+    } else if (!viewScope.companyWide) {
+      stationParameters.push(viewScope.branchIds);
+      stationScope = "AND ea.branch_id = ANY($2::uuid[])";
+    }
+    const stationsResult = await pool.query(
+      `SELECT ea.id::text AS id, ea.branch_id::text AS "branchId", b.name AS "branchName",
+              ea.status, ea.last_heartbeat_at::text AS "lastHeartbeatAt",
+              ea.service_health AS "serviceHealth", ea.last_error AS "lastError",
+              c.last_recognition_at::text AS "lastAttendanceAt"
+        FROM edge_agents ea
+         JOIN branches b ON b.company_id = ea.company_id AND b.id = ea.branch_id
+         LEFT JOIN cameras c ON c.company_id = ea.company_id AND c.id = ea.attendance_station_camera_id
+        WHERE ea.company_id = $1
+          AND ea.status <> 'DISABLED'
+          ${stationScope}
+        ORDER BY b.name ASC,
+                 CASE ea.status WHEN 'ONLINE' THEN 0 WHEN 'ERROR' THEN 1 WHEN 'OFFLINE' THEN 2 ELSE 3 END,
+                 ea.last_heartbeat_at DESC NULLS LAST,
+                 ea.provisioned_at DESC NULLS LAST,
+                 ea.created_at DESC`,
+      stationParameters,
+    );
+
     const editScope = authorization["attendance.edit"];
     const employeeParameters: unknown[] = [tenant.companyId];
     let employeeScopeCondition = "AND false";
@@ -208,7 +216,7 @@ export async function GET(request: Request) {
       employeeScopeCondition = "AND e.branch_id = ANY($2::uuid[])";
     }
 
-    const employeesQuery = pool.query(
+    const employeesResult = await pool.query(
       `
         SELECT
           e.id::text AS id,
@@ -228,6 +236,7 @@ export async function GET(request: Request) {
     );
 
     const approveScope = authorization["attendance.approve"];
+    const voidScope = authorization["attendance.void"];
     const correctionParameters: unknown[] = [tenant.companyId];
     let correctionScopeCondition = "AND false";
     if (approveScope?.companyWide) {
@@ -237,7 +246,7 @@ export async function GET(request: Request) {
       correctionScopeCondition = "AND ac.branch_id = ANY($2::uuid[])";
     }
 
-    const correctionsQuery = pool.query(
+    const correctionsResult = await pool.query(
       `
         SELECT
           ac.id::text AS id,
@@ -269,6 +278,7 @@ export async function GET(request: Request) {
          AND b.id = ac.branch_id
         WHERE ac.company_id = $1
           AND ac.status = 'PENDING'
+          AND ad.voided_at IS NULL
           ${correctionScopeCondition}
         ORDER BY ac.created_at ASC
         LIMIT 50
@@ -276,30 +286,67 @@ export async function GET(request: Request) {
       correctionParameters,
     );
 
-    const [daysResult, totalsResult, branchesResult, employeesResult, correctionsResult] =
-      await Promise.all([daysQuery, totalsQuery, branchesQuery, employeesQuery, correctionsQuery]);
     const rows = daysResult.rows as Array<Record<string, unknown>>;
-    return NextResponse.json({
-      ok: true,
-      date,
-      page,
-      pageSize,
-      totalRows: totalsResult.rows[0]?.roster ?? 0,
-      attendance: rows,
-      branches: branchesResult.rows,
-      employees: employeesResult.rows,
-      pendingCorrections: correctionsResult.rows,
-      summary: totalsResult.rows[0],
-      capabilities: {
-        edit: Boolean(editScope),
-        approve: Boolean(approveScope),
+    const stationRows = stationsResult.rows as Array<{
+      id: string;
+      branchId: string;
+      branchName: string;
+      status: string;
+      lastHeartbeatAt: string | null;
+      serviceHealth: Record<string, unknown> | null;
+      lastError: string | null;
+      lastAttendanceAt: string | null;
+    }>;
+    const currentStationIds = new Map<string, string>();
+    for (const station of stationRows) {
+      if (!currentStationIds.has(station.branchId)) {
+        currentStationIds.set(station.branchId, station.id);
+      }
+    }
+    const stationManageScope = authorization["cameras.manage"];
+    const stations = stationRows.map((station) => ({
+      ...station,
+      isCurrent: currentStationIds.get(station.branchId) === station.id,
+      canRemove:
+        currentStationIds.get(station.branchId) !== station.id &&
+        canAccessBranch(stationManageScope, station.branchId),
+    }));
+
+    return NextResponse.json(
+      {
+        ok: true,
+        date,
+        attendance: rows,
+        branches: branchesResult.rows,
+        stations,
+        employees: employeesResult.rows,
+        pendingCorrections: correctionsResult.rows,
+        summary: {
+          roster: rows.length,
+          present: rows.filter((row) => row.status === "PRESENT" || row.status === "LATE").length,
+          late: rows.filter((row) => row.status === "LATE").length,
+          incomplete: rows.filter((row) => row.status === "INCOMPLETE").length,
+          noRecord: rows.filter((row) => row.status === "NO_RECORD").length,
+          overtimeMinutes: rows.reduce(
+            (total, row) => total + Number(row.overtimeMinutes ?? 0),
+            0,
+          ),
+        },
+        capabilities: {
+          edit: Boolean(editScope),
+          approve: Boolean(approveScope),
+          void: Boolean(voidScope),
+        },
+        scopes: {
+          view: viewScope,
+          edit: editScope ?? null,
+          approve: approveScope ?? null,
+          void: voidScope ?? null,
+        },
+        generatedAt: new Date().toISOString(),
       },
-      scopes: {
-        view: viewScope,
-        edit: editScope ?? null,
-        approve: approveScope ?? null,
-      },
-    });
+      { headers: privateResponseCache(30) },
+    );
   } catch (error) {
     console.error(
       "Attendance page query failed:",
