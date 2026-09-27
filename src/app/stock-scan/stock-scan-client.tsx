@@ -44,17 +44,6 @@ export default function StockScanClient() {
   }, []);
   useEffect(() => { void load(); inputRef.current?.focus(); }, [load]);
 
-  // Every scanner result is momentary. A success confirmation, a warning, or
-  // an error must never remain on screen and block the next barcode scan.
-  useEffect(() => {
-    if (!message) return;
-    const timer = window.setTimeout(() => {
-      setMessage(null);
-      setLastScan(null);
-    }, 5_000);
-    return () => window.clearTimeout(timer);
-  }, [message]);
-
   const scan = useCallback(async (raw: string) => {
     const clean = raw.trim();
     if (!clean || busy) return;

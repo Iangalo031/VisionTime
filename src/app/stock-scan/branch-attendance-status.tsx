@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, Camera, CheckCircle2, CloudOff, LoaderCircle, ScanFace, Settings2, Volume2, WifiOff } from "lucide-react";
 
 const LOCAL_STATION_API = "http://127.0.0.1:8787/api/branch-station";
@@ -60,6 +60,8 @@ export default function BranchAttendanceStatus({ canManage }: Props) {
   const [settings, setSettings] = useState<BranchStationSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [lastAttendanceNotice, setLastAttendanceNotice] = useState<string | null>(null);
+  const latestAttendanceRef = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     if (document.visibilityState === "hidden") return;
@@ -69,6 +71,11 @@ export default function BranchAttendanceStatus({ canManage }: Props) {
       setStatus(next);
       setUnavailable(false);
       setSettings((current) => current ?? next.settings);
+      const nextAttendance = next.lastAttendance?.trim() || null;
+      if (nextAttendance !== latestAttendanceRef.current) {
+        latestAttendanceRef.current = nextAttendance;
+        setLastAttendanceNotice(nextAttendance);
+      }
     } catch {
       setUnavailable(true);
     }
@@ -84,6 +91,20 @@ export default function BranchAttendanceStatus({ canManage }: Props) {
       window.removeEventListener("visibilitychange", onVisibility);
     };
   }, [load]);
+
+  // A recognition result is useful only while the employee is in front of
+  // the camera. Do not re-show the same result on the next status poll.
+  useEffect(() => {
+    if (!lastAttendanceNotice) return;
+    const timer = window.setTimeout(() => setLastAttendanceNotice(null), 5_000);
+    return () => window.clearTimeout(timer);
+  }, [lastAttendanceNotice]);
+
+  useEffect(() => {
+    if (!message) return;
+    const timer = window.setTimeout(() => setMessage(null), 5_000);
+    return () => window.clearTimeout(timer);
+  }, [message]);
 
   async function save(next: Partial<BranchStationSettings>) {
     if (!settings || saving) return;
@@ -177,7 +198,7 @@ export default function BranchAttendanceStatus({ canManage }: Props) {
         </div>
         <div className="min-w-0 rounded-2xl border border-white/10 bg-black/20 p-3.5"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-black">{recognitionActive ? "Stand still briefly" : "Walk into the centre zone"}</p><p className="mt-1 text-[11px] leading-4 text-slate-300">{recognitionActive ? "The Pi is checking live frames. An attendance event is recorded only after the required frames match." : "The camera is ready. Recognition starts after the attendance gate detects movement."}</p><p className="mt-1.5 text-[10px] text-sky-200/80">Gate: {status.motion}</p></div><Activity className={`mt-0.5 size-4 shrink-0 ${recognitionActive ? "animate-pulse text-sky-200" : "text-slate-500"}`} /></div><div className="mt-3 grid gap-2 sm:grid-cols-3"><div className={`rounded-xl border px-2.5 py-2 ${inputTone(status.usbState)}`}><p className="text-[9px] font-black uppercase tracking-wide opacity-75">USB camera</p><p className="mt-1 truncate text-[11px] font-bold">{status.usbState}</p><p title={status.input} className="mt-0.5 truncate text-[9px] opacity-70">{status.input}</p></div><div className="rounded-xl border border-white/10 bg-white/[.04] px-2.5 py-2"><p className="text-[9px] font-black uppercase tracking-wide text-slate-400">Face frames</p><p className="mt-1 text-[11px] font-bold text-sky-100">{status.confirmationFrames} required</p></div><div className={`rounded-xl border px-2.5 py-2 ${syncTone(status.syncState)}`}><p className="text-[9px] font-black uppercase tracking-wide opacity-75">Cloud sync</p><p className="mt-1 text-[11px] font-bold">{status.syncState}</p></div></div></div>
       </div>
-      <div className={`mt-3 flex items-start gap-2 rounded-xl border px-3 py-2.5 ${syncTone(status.syncState)}`}>{status.syncState === "SYNCED" ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : <CloudOff className="mt-0.5 size-4 shrink-0" />}<div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-[.11em] opacity-75">Last confirmed match</p><p className="mt-0.5 truncate text-xs font-bold">{status.lastAttendance ?? "No confirmed attendance event yet."}</p>{status.pendingSync > 0 && <p className="mt-1 text-[10px] font-bold">{status.pendingSync} event{status.pendingSync === 1 ? "" : "s"} waiting to sync</p>}</div></div>
+      {lastAttendanceNotice && <div className={`mt-3 flex items-start gap-2 rounded-xl border px-3 py-2.5 ${syncTone(status.syncState)}`}>{status.syncState === "SYNCED" ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : <CloudOff className="mt-0.5 size-4 shrink-0" />}<div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-[.11em] opacity-75">Last confirmed match</p><p className="mt-0.5 truncate text-xs font-bold">{lastAttendanceNotice}</p>{status.pendingSync > 0 && <p className="mt-1 text-[10px] font-bold">{status.pendingSync} event{status.pendingSync === 1 ? "" : "s"} waiting to sync</p>}</div></div>}
       <p className="mt-3 inline-flex items-center gap-2 text-[11px] text-slate-300"><Volume2 className="size-3.5 text-sky-200" />{status.voice}</p>
 
       {canManage && <div className="mt-4 border-t border-white/10 pt-4">

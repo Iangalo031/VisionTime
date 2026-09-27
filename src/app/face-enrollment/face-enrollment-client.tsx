@@ -8,6 +8,7 @@ import {
   Camera,
   Check,
   CircleAlert,
+  Download,
   Fingerprint,
   LoaderCircle,
   RefreshCw,
@@ -325,6 +326,7 @@ export default function FaceEnrollmentClient({
   const [error, setError] = useState("");
   const [employee, setEmployee] = useState<Employee | null>(null);
   const [serviceOnline, setServiceOnline] = useState(false);
+  const [serviceChecked, setServiceChecked] = useState(false);
 
   const load = useCallback(async (force = false) => {
     setLoading(true);
@@ -340,10 +342,14 @@ export default function FaceEnrollmentClient({
         );
       setData(result);
       setError("");
+      setServiceChecked(false);
       void fetch(`${result.localServiceUrl}/health`, { cache: "no-store" })
         .then((health) => setServiceOnline(health.ok))
-        .catch(() => setServiceOnline(false));
+        .catch(() => setServiceOnline(false))
+        .finally(() => setServiceChecked(true));
     } catch (caught) {
+      setServiceOnline(false);
+      setServiceChecked(true);
       setError(
         caught instanceof Error ? caught.message : "Unable to load enrollment.",
       );
@@ -515,6 +521,18 @@ export default function FaceEnrollmentClient({
             </div>
           </div>
         </section>
+        {serviceChecked && !serviceOnline && !loading && (
+          <section className="mt-4 flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-950 sm:flex-row sm:items-center sm:justify-between dark:border-amber-300/25 dark:bg-amber-300/10 dark:text-amber-100">
+            <div className="flex gap-3">
+              <WifiOff className="mt-0.5 size-5 shrink-0" />
+              <div>
+                <p className="text-sm font-black">Recognition service is offline</p>
+                <p className="mt-1 text-xs leading-5 opacity-80">Install VisionTime Agent for Windows on this enrollment computer, then sign in and select the branch before registering a face.</p>
+              </div>
+            </div>
+            <Link href="/agent-downloads" className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 text-xs font-black text-white hover:bg-violet-500"><Download className="size-4" />Install Windows Agent</Link>
+          </section>
+        )}
         {error && (
           <div className="mt-4 flex gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
             <CircleAlert className="size-5 shrink-0" />
