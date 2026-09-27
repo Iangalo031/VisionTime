@@ -23,6 +23,7 @@ import {
   CircleDollarSign,
   Clock3,
   Coffee,
+  Download,
   FileBarChart,
   LayoutDashboard,
   Leaf,
@@ -215,6 +216,7 @@ const moreNavigation = navigation.filter(
 const administrationNavigation = [
   { label: "Settings", icon: Settings, href: "/settings" },
   { label: "Billing & Plan", icon: CircleDollarSign, href: "/billing" },
+  { label: "Install VisionTime Agent", icon: Download, href: "/agent-downloads" },
   { label: "Audit & Security", icon: ShieldCheck, href: "/audit-logs" },
 ];
 
