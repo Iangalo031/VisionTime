@@ -44,6 +44,14 @@ export default function StockScanClient() {
   }, []);
   useEffect(() => { void load(); inputRef.current?.focus(); }, [load]);
 
+  // Scanner errors are actionable only in the moment. Clear them quickly so
+  // the next barcode scan is never obscured by an old warning.
+  useEffect(() => {
+    if (message?.type !== "error") return;
+    const timer = window.setTimeout(() => setMessage((current) => current?.type === "error" ? null : current), 5_000);
+    return () => window.clearTimeout(timer);
+  }, [message]);
+
   const scan = useCallback(async (raw: string) => {
     const clean = raw.trim();
     if (!clean || busy) return;

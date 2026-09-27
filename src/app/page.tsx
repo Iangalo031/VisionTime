@@ -1,11 +1,14 @@
-import { headers } from "next/headers";
-import { redirect } from "next/navigation";
-import { auth } from "@/lib/auth";
+import Link from "next/link";
+import { ArrowRight, Boxes, Camera, Megaphone, ScanFace, WalletCards } from "lucide-react";
 
-export default async function Home() {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
+const features = [
+  [ScanFace, "Face attendance", "USB-camera recognition with a voice confirmation for each attendance event."],
+  [WalletCards, "Automatic payroll", "Turn actual attendance records into payroll-ready totals."],
+  [Camera, "CCTV monitoring", "See branch health and live CCTV monitoring from one dashboard."],
+  [Megaphone, "Branch broadcast", "Send a live announcement to the right branch team."],
+  [Boxes, "Barcode inventory", "Deduct stock in seconds and receive low-stock alerts."],
+];
 
-  redirect(session ? "/dashboard" : "/login");
+export default function LandingPage() {
+  return <main className="min-h-screen overflow-hidden bg-[#07111f] text-white"><section className="relative isolate border-b border-white/10"><div className="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_15%_15%,rgba(34,211,238,.24),transparent_32%),radial-gradient(circle_at_85%_25%,rgba(59,130,246,.26),transparent_30%),linear-gradient(150deg,#07111f,#0b1d34)]"/><nav className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5"><span className="text-xl font-black tracking-tight">VisionTime</span><div className="flex items-center gap-3"><Link href="/login" className="text-sm font-bold text-slate-200">Sign in</Link><Link href="/register" className="rounded-xl bg-cyan-300 px-4 py-2 text-sm font-black text-slate-950">Start free trial</Link></div></nav><div className="mx-auto max-w-6xl px-5 pb-24 pt-20 text-center sm:pb-32"><p className="text-xs font-black uppercase tracking-[.25em] text-cyan-300">VisionTime business operations</p><h1 className="mx-auto mt-5 max-w-4xl text-5xl font-black tracking-[-.06em] sm:text-7xl">One clear view of every branch.</h1><p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-slate-300">Attendance, payroll, CCTV, branch broadcast, and barcode inventory—built for growing Philippine businesses.</p><div className="mt-9 flex flex-wrap justify-center gap-3"><Link href="/register" className="inline-flex items-center gap-2 rounded-2xl bg-cyan-300 px-6 py-4 font-black text-slate-950">Start your 30-day free trial <ArrowRight className="size-4"/></Link><Link href="/login" className="rounded-2xl border border-white/20 px-6 py-4 font-black">Sign in to VisionTime</Link></div><p className="mt-4 text-sm text-cyan-100/75">₱799/month · Save 10% with annual billing · Add branches anytime</p></div></section><section className="mx-auto max-w-6xl px-5 py-20"><div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">{features.map(([Icon,title,body])=>{const FeatureIcon=Icon as typeof ScanFace;return <article key={title as string} className="rounded-3xl border border-white/10 bg-white/[.04] p-6"><FeatureIcon className="size-7 text-cyan-300"/><h2 className="mt-5 text-xl font-black">{title as string}</h2><p className="mt-2 leading-6 text-slate-300">{body as string}</p></article>;})}</div></section></main>;
 }

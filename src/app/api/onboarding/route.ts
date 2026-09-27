@@ -156,6 +156,19 @@ export async function POST(request: Request) {
     );
     const userId = userResult.rows[0].id;
 
+    // Every new tenant starts with a real, server-enforced 30-day trial.
+    // Billing activation later changes this single record rather than relying
+    // on a browser-only timer or a client-side plan flag.
+    await client.query(
+      `
+        INSERT INTO company_subscriptions (
+          company_id, plan_code, status, branch_limit, trial_starts_at, trial_ends_at
+        ) VALUES ($1, 'TRIAL', 'TRIALING', 1, now(), now() + interval '30 days')
+        ON CONFLICT (company_id) DO NOTHING
+      `,
+      [companyId],
+    );
+
     const roleResult = await client.query<{ id: string }>(
       `
         INSERT INTO roles (company_id, name, description, is_system_role)

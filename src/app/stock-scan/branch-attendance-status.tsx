@@ -158,7 +158,7 @@ export default function BranchAttendanceStatus({ canManage }: Props) {
     <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
       <div className="flex min-w-0 gap-3">
         <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-sky-300 text-slate-950"><ScanFace className="size-5" /></div>
-        <div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-[.16em] text-sky-200">Live attendance recognition</p><h2 className="mt-0.5 text-base font-black">USB webcam face gate</h2><p className="mt-1 text-[11px] leading-4 text-slate-300">Live status comes from this Pi. Camera video stays local and is not sent to the browser.</p></div>
+        <div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-[.16em] text-sky-200">Live attendance recognition</p><h2 className="mt-0.5 text-base font-black">USB webcam face gate</h2><p className="mt-1 text-[11px] leading-4 text-slate-300">No camera preview is shown here. Live status comes from this Pi; camera video stays local and is not sent to the browser.</p></div>
       </div>
       <div className={`flex items-center gap-2 self-start rounded-full border px-3 py-2 text-[10px] font-black uppercase tracking-wider ${recognitionActive ? "border-sky-200/40 bg-sky-200/15 text-sky-100" : unavailable ? "border-amber-300/30 bg-amber-300/10 text-amber-100" : "border-white/10 bg-black/20 text-slate-200"}`}><span className={`relative size-2 rounded-full ${recognitionActive ? "status-pulse bg-sky-200 text-sky-200" : unavailable ? "bg-amber-300" : "bg-slate-400"}`} />{recognitionActive ? "Checking face" : unavailable ? "Station unavailable" : "Recognition ready"}</div>
     </div>
