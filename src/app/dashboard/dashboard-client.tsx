@@ -214,6 +214,7 @@ const moreNavigation = navigation.filter(
 
 const administrationNavigation = [
   { label: "Settings", icon: Settings, href: "/settings" },
+  { label: "Billing & Plan", icon: CircleDollarSign, href: "/billing" },
   { label: "Audit & Security", icon: ShieldCheck, href: "/audit-logs" },
 ];
 
