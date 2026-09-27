@@ -141,6 +141,7 @@ export type ParsedSettingsUpdate =
   | { section: "payroll"; values: typeof defaultPayrollSettings }
   | { section: "notifications"; values: typeof defaultNotificationSettings }
   | { section: "retention"; values: typeof defaultRetentionSettings }
+  | { section: "branch-create"; values: { branchCode: string; name: string; address: string; contactPhone: string; timezone: string } }
   | { section: "branch"; values: { id: string; branchCode: string; name: string; address: string; contactPhone: string; timezone: string; status: "ACTIVE" | "INACTIVE" } }
   | { section: "role"; values: { id: string; permissionCodes: string[] } };
 
@@ -214,6 +215,14 @@ export function parseSettingsUpdate(value: unknown): ParsedSettingsUpdate {
     auditLogDays: integer(values.auditLogDays, "Audit-log retention", 365, 3650),
     biometricDaysAfterSeparation: integer(values.biometricDaysAfterSeparation, "Biometric retention", 1, 3650),
     autoDeleteExpiredBiometrics: booleanValue(values.autoDeleteExpiredBiometrics),
+  }};
+
+  if (section === "branch-create") return { section, values: {
+    branchCode: text(values.branchCode, "Branch code", 2, 30).toUpperCase(),
+    name: text(values.name, "Branch name", 2, 120),
+    address: optionalText(values.address, "Branch address", 500),
+    contactPhone: optionalText(values.contactPhone, "Branch phone", 40),
+    timezone: validTimezone(values.timezone),
   }};
 
   if (section === "branch") return { section, values: {

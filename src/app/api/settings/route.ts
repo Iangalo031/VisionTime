@@ -252,6 +252,37 @@ export async function PATCH(request: Request) {
           [tenant.companyId, JSON.stringify(update.values)],
         );
         metadata = { section: update.section, ...update.values };
+      } else if (update.section === "branch-create") {
+        const subscription = await client.query<{ branchLimit: number }>(
+          `SELECT branch_limit AS "branchLimit" FROM company_subscriptions
+           WHERE company_id = $1 AND (
+             (status = 'TRIALING' AND trial_ends_at > now()) OR
+             (status = 'ACTIVE' AND (current_period_ends_at IS NULL OR current_period_ends_at > now()))
+           ) FOR UPDATE`,
+          [tenant.companyId],
+        );
+        const allowedBranches = subscription.rows[0]?.branchLimit;
+        if (!allowedBranches) {
+          throw new SettingsInputError("An active trial or subscription is required before adding a branch. Open Billing & Plan.");
+        }
+        const existing = await client.query<{ id: string }>(
+          `SELECT id::text AS id FROM branches
+           WHERE company_id = $1 AND deleted_at IS NULL FOR UPDATE`,
+          [tenant.companyId],
+        );
+        if (existing.rows.length >= allowedBranches) {
+          throw new SettingsInputError(`Your plan currently includes ${allowedBranches} branch${allowedBranches === 1 ? "" : "es"}. Open Billing & Plan to add another branch.`);
+        }
+        const values = update.values;
+        const inserted = await client.query<{ id: string }>(
+          `INSERT INTO branches (company_id, branch_code, name, address, contact_phone, timezone, status)
+           VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, 'ACTIVE')
+           RETURNING id::text AS id`,
+          [tenant.companyId, values.branchCode, values.name, values.address, values.contactPhone, values.timezone],
+        );
+        entityId = inserted.rows[0].id;
+        action = "branch.created";
+        metadata = { section: update.section, branchId: entityId, branchCode: values.branchCode, name: values.name };
       } else if (update.section === "branch") {
         const values = update.values;
         const changed = await client.query(
@@ -293,7 +324,7 @@ export async function PATCH(request: Request) {
         `INSERT INTO audit_logs (company_id, actor_user_id, action, entity_type, entity_id, request_id, ip_hash, metadata)
          VALUES ($1, $2, $3, $4, $5::uuid, $6, $7, $8::jsonb)`,
         [tenant.companyId, tenant.userId, action,
-          update.section === "branch" ? "branch" : update.section === "role" ? "role" : "company",
+          update.section === "branch" || update.section === "branch-create" ? "branch" : update.section === "role" ? "role" : "company",
           entityId, trace.requestId, trace.ipHash, JSON.stringify(metadata)],
       );
       await client.query("COMMIT");
