@@ -1204,7 +1204,7 @@ export default function DashboardClient({
         onExpandedChange={setSidebarExpanded}
       />
 
-      <div className={`transition-[padding] duration-300 ${sidebarExpanded ? "lg:pl-72" : "lg:pl-20"}`}>
+      <div className={`apple-page-content transition-[padding] duration-300 ${sidebarExpanded ? "lg:pl-72" : "lg:pl-20"}`}>
         <header className="apple-glass-nav sticky top-0 z-30 flex h-16 items-center border-b px-4 sm:px-6 lg:px-8">
           <button
             type="button"

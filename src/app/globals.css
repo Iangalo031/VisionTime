@@ -81,7 +81,8 @@ body {
 }
 
 .apple-glass-page > main,
-.apple-glass-page > div {
+.apple-glass-page > header,
+.apple-glass-page > .apple-page-content {
   position: relative;
   z-index: 1;
 }
